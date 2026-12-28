@@ -39,7 +39,8 @@ npm run preview
 - Stories and settings stored locally in IndexedDB.
 - JSON story export.
 - Browser-side text generation through two engines: Transformers.js (WebGPU/WASM) and MLC WebLLM (WebGPU), with a shared chat-generation interface.
-- Searchable model catalog with explicit browser candidate, experimental, advanced-local, and server-class labels.
+- Expanded model catalog based on LM Studio's current catalog, including popular Mistral, Qwen, Gemma, DeepSeek, GLM, Nemotron, Llama-family alternatives, and other local/cloud model families.
+- Explicit local-download vs cloud-only labels and source links; catalog entries are not represented as supported browser checkpoints.
 - DeepSeek V4 Flash is catalogued transparently as server-class; it is not falsely presented as a browser-downloadable model.
 
 ## Product principles

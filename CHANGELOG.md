@@ -4,6 +4,11 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Expanded the searchable catalog with popular models and families from LM Studio, including Mistral 5 Nano, Qwen4, Gemma 4, Qwen3.8/3.6/3.5, DeepSeek V4.1 Flash 1214, GLM 5.4, Nemotron, Devstral, Ministral, Phi, and more.
+- Added clear local-download versus cloud-only catalog metadata and direct LM Studio source links; new GGUF/MLX entries are marked Planned Runtime until Brow AI has a compatible loader.
+- Updated Model Library wording to distinguish the model catalog from currently supported on-device inference.
+- Updated README model strategy to explain checkpoint-format compatibility and confirm cloud catalog entries never receive story prompts.
+
 - Moved MLC WebLLM model initialization and generation into its official dedicated Web Worker handler/client architecture.
 - Moved Transformers.js model initialization and generation into a dedicated module worker with progress/error message handling.
 - Added worker lifecycle cleanup: unloading terminates the active inference worker and rejects pending operations.
