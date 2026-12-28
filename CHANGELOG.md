@@ -4,6 +4,14 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Applied the uploaded monochrome black-and-white interface refresh while retaining responsive layouts and local-first styling.
+- Added per-story lorebooks with keyword-triggered context and always-active entries.
+- Added persistent memory facts to each story and included them in generation context.
+- Added generation inspection with estimated prompt/output tokens, elapsed time, and throughput; reasoning traces are explicitly not fabricated when runtimes do not expose them.
+- Added regenerate-last-response and undo-last-turn controls.
+- Hardened generation timing against zero-duration measurements and retained legacy story compatibility through optional lore/memory fields.
+
+
 - Made the visible model catalog client-only by excluding cloud-only entries; hosted inference models are not listed.
 - Added the wllama/llama.cpp GGUF runtime for in-browser local model execution with WebGPU/WASM.
 - Added a direct GGUF URL loader. Model files are fetched by the browser from the model host and are never proxied through Brow AI hosting.
