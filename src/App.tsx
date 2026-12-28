@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Boxes, Cpu, Download, Feather, FolderOpen, Gauge, Library, Plus, Search, Settings, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
+import { models, type ModelEntry } from "./data/models";
+import { createId, deleteStory, getStories, saveStory, type Story } from "./lib/storage";
+import { generateLocalText, getActiveModelId, loadLocalModel, unloadLocalModel } from "./lib/inference";
+
+type Page = "overview" | "stories" | "models" | "engine" | "settings";
+const starter: Story[] = [];
+
+export default function App() {
+  const [page, setPage] = useState<Page>("overview");
+  const [stories, setStories] = useState<Story[]>(starter);
+  const [selectedStory, setSelectedStory] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [title, setTitle] = useState("");
+  const [premise, setPremise] = useState("");
+  const [setting, setSetting] = useState("");
+  const [opening, setOpening] = useState("");
+  const [modelSearch, setModelSearch] = useState("");
+  const [tierFilter, setTierFilter] = useState("All");
+  const [selectedModel, setSelectedModel] = useState("onnx-community/Qwen3-1.7B");
+  const [loadedModel, setLoadedModel] = useState<string | null>(getActiveModelId());
+  const [modelStatus, setModelStatus] = useState("");
+  const [progress, setProgress] = useState(0);
+  const [playerInput, setPlayerInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => { getStories().then(setStories).catch(() => setToast("Local storage could not be opened in this browser.")); }, []);
+
+  const activeStory = stories.find((story) => story.id === selectedStory) ?? null;
+  const visibleModels = useMemo(() => models.filter((model) => {
+    const q = modelSearch.toLowerCase();
+    const matchesSearch = !q || [model.name, model.family, model.specialty, model.params].join(" ").toLowerCase().includes(q);
+    return matchesSearch && (tierFilter === "All" || model.tier === tierFilter);
+  }), [modelSearch, tierFilter]);
+
+  async function createStory() {
+    if (!title.trim()) return;
+    const now = Date.now();
+    const story: Story = {
+      id: createId(), title: title.trim(), premise: premise.trim(), setting: setting.trim(),
+      opening: opening.trim() || "The story begins. What do you do?",
+      createdAt: now, updatedAt: now,
+      messages: [{ role: "assistant", content: opening.trim() || "The story begins. What do you do?", at: now }],
+    };
+    await saveStory(story);
+    setStories((current) => [story, ...current]);
+    setSelectedStory(story.id);
+    setShowCreate(false);
+    setPage("stories");
+    setTitle(""); setPremise(""); setSetting(""); setOpening("");
+  }
+
+  async function removeStory(id: string) {
+    await deleteStory(id);
+    setStories((current) => current.filter((story) => story.id !== id));
+    if (selectedStory === id) setSelectedStory(null);
+  }
+
+  async function loadModel(model: ModelEntry) {
+    if (model.runtime !== "transformers") {
+      setModelStatus(model.tier === "Server-class"
+        ? "This model is not suitable for local browser inference. No data has been sent anywhere."
+        : "This model is catalogued for a future runtime and cannot be loaded yet.");
+      return;
+    }
+    setSelectedModel(model.id);
+    setModelStatus("Preparing browser runtime…");
+    setProgress(0);
+    try {
+      await loadLocalModel(model.id, (event) => {
+        if (typeof event.progress === "number") setProgress(Math.round(event.progress));
+        if (event.status) setModelStatus(event.status === "progress" ? "Downloading model files…" : event.status);
+      });
+      setLoadedModel(model.id);
+      setModelStatus("Model loaded in this browser tab.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown model loading error.";
+      setModelStatus("Could not load this model: " + message);
+    }
+  }
+
+  async function sendMessage() {
+    if (!activeStory || !playerInput.trim() || busy) return;
+    const text = playerInput.trim();
+    const now = Date.now();
+    const updated: Story = { ...activeStory, updatedAt: now, messages: [...activeStory.messages, { role: "user", content: text, at: now }] };
+    setStories((current) => current.map((story) => story.id === updated.id ? updated : story));
+    setPlayerInput("");
+    setBusy(true);
+    try {
+      if (!loadedModel) throw new Error("Open Model Library and load a browser-ready model first.");
+      const context = [
+        "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Do not decide the player's actions or thoughts.",
+        "STORY: " + activeStory.title,
+        "SETTING: " + activeStory.setting,
+        "PREMISE: " + activeStory.premise,
+        ...updated.messages.slice(-12).map((message) => (message.role === "user" ? "PLAYER" : "NARRATOR") + ": " + message.content),
+        "NARRATOR:",
+      ].join("\n\n");
+      const response = await generateLocalText(context, { max_new_tokens: 350, temperature: 0.85 });
+      const completed: Story = { ...updated, updatedAt: Date.now(), messages: [...updated.messages, { role: "assistant", content: response || "The scene pauses. What happens next?", at: Date.now() }] };
+      await saveStory(completed);
+      setStories((current) => current.map((story) => story.id === completed.id ? completed : story));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Generation failed.";
+      setToast(message);
+      setStories((current) => current.map((story) => story.id === updated.id ? updated : story));
+      await saveStory(updated);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function exportStories() {
+    const blob = new Blob([JSON.stringify(stories, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = "brow-ai-stories.json"; link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Feather size={19} /></div><div><b>BROW AI</b><span>STORY STUDIO</span></div></div>
+      <div className="workspace-label">WORKSPACE</div>
+      <nav>
+        <button className={page === "overview" ? "nav-item active" : "nav-item"} onClick={() => { setPage("overview"); setSelectedStory(null); }}><Boxes size={17}/> Overview</button>
+        <button className={page === "stories" ? "nav-item active" : "nav-item"} onClick={() => { setPage("stories"); setSelectedStory(null); }}><BookOpen size={17}/> My stories <span className="nav-count">{stories.length}</span></button>
+        <button className={page === "models" ? "nav-item active" : "nav-item"} onClick={() => setPage("models")}><Cpu size={17}/> Model library</button>
+        <button className={page === "engine" ? "nav-item active" : "nav-item"} onClick={() => setPage("engine")}><WandSparkles size={17}/> Engine studio <span className="soon">SOON</span></button>
+      </nav>
+      <div className="sidebar-bottom">
+        <div className="local-card"><div className="local-indicator"/><div><b>Local-first mode</b><span>Your stories stay on this device</span></div></div>
+        <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")}><Settings size={17}/> Settings</button>
+        <div className="version">BROW AI <span>0.1.0 PREVIEW</span></div>
+      </div>
+    </aside>
+
+    <main className="main">
+      <header className="topbar"><div className="breadcrumbs">Workspace <span>/</span> <b>{page === "overview" ? "Overview" : page === "stories" ? "My stories" : page === "models" ? "Model library" : page === "engine" ? "Engine studio" : "Settings"}</b></div><div className="topbar-right"><span className="privacy"><span/> PRIVATE SESSION</span><button className="icon-button" title="Settings" onClick={() => setPage("settings")}><Settings size={17}/></button></div></header>
+
+      {page === "overview" && <section className="page-content">
+        <div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR CREATIVE SPACE</div><h1>Stories start <em>here.</em></h1><p className="subheading">Build worlds, shape characters, and play through stories powered by models running on your own device.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17}/> Create a story</button></div>
+        <div className="hero-panel"><div className="hero-copy"><div className="hero-kicker">THE STORY ENGINE</div><h2>Your world.<br/><span>Your rules.</span></h2><p>Create a living world with characters, lore, and memories. Then step inside and see where your choices take it.</p><button className="text-button" onClick={() => setShowCreate(true)}>Start building <span>↗</span></button></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="art-core"><Feather size={42}/></div><div className="art-label label-a">WORLD BUILDING</div><div className="art-label label-b">LOCAL AI</div><div className="art-label label-c">YOUR STORY</div></div></div>
+        <div className="section-heading"><div><h3>Pick up where you left off</h3><p>Your recently updated stories</p></div><button className="subtle-button" onClick={() => setPage("stories")}>View all <span>→</span></button></div>
+        {stories.length ? <div className="story-grid">{stories.slice(0,3).map((story) => <StoryCard key={story.id} story={story} onOpen={() => { setSelectedStory(story.id); setPage("stories"); }} onDelete={() => removeStory(story.id)}/>)}</div> : <div className="empty-state"><div className="empty-icon"><BookOpen size={22}/></div><b>Your first story is waiting.</b><span>Create a world and give it a beginning.</span><button className="outline-button" onClick={() => setShowCreate(true)}><Plus size={15}/> Create your first story</button></div>}
+        <div className="section-heading model-heading"><div><h3>Local model workspace</h3><p>Choose a model based on quality and your device's available memory.</p></div><button className="subtle-button" onClick={() => setPage("models")}>Browse models <span>→</span></button></div>
+        <div className="model-highlight"><div className="model-highlight-icon"><Cpu size={22}/></div><div className="model-highlight-copy"><b>{loadedModel ? models.find((model) => model.id === loadedModel)?.name ?? "Local model loaded" : "No model loaded yet"}</b><span>{loadedModel ? "Ready for local story generation" : "Load a model to start generating story scenes"}</span></div><button className="outline-button" onClick={() => setPage("models")}>{loadedModel ? "Manage model" : "Open model library"}</button></div>
+      </section>}
+
+      {page === "stories" && <section className="page-content">
+        {activeStory ? <div className="play-layout"><div className="play-header"><button className="back-link" onClick={() => setSelectedStory(null)}>← All stories</button><div className="play-meta"><span>INTERACTIVE STORY</span><b>{activeStory.title}</b></div><button className="outline-button small" onClick={() => removeStory(activeStory.id)}><Trash2 size={14}/> Delete</button></div><div className="scene-panel"><div className="scene-topline"><span>SCENE IN PROGRESS</span><span className="local-badge"><span/> LOCAL SESSION</span></div><div className="scene-content">{activeStory.messages.map((message, index) => <div key={index} className={message.role === "user" ? "message player-message" : "message narrator-message"}><span>{message.role === "user" ? "YOU" : "NARRATOR"}</span><p>{message.content}</p></div>)}{busy && <div className="typing"><span/><span/><span/> The story is unfolding…</div>}</div><div className="composer"><textarea value={playerInput} onChange={(event) => setPlayerInput(event.target.value)} placeholder="What do you do next?" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }}/><div className="composer-footer"><span>{loadedModel ? "Generating locally · " + (models.find((model) => model.id === loadedModel)?.name ?? "Model ready") : "Load a model in Model Library to generate"}</span><button className="primary-button" disabled={busy || !playerInput.trim()} onClick={() => void sendMessage()}>{busy ? "Generating…" : "Continue story ↗"}</button></div></div></div></div> : <><div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>My stories</h1><p className="subheading">Worlds you've created, ready to explore.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17}/> New story</button></div>{stories.length ? <div className="story-grid">{stories.map((story) => <StoryCard key={story.id} story={story} onOpen={() => setSelectedStory(story.id)} onDelete={() => removeStory(story.id)}/>)}</div> : <div className="empty-state"><div className="empty-icon"><BookOpen size={22}/></div><b>No stories yet</b><span>Every great world begins with an idea.</span><button className="outline-button" onClick={() => setShowCreate(true)}><Plus size={15}/> Create a story</button></div>}</>}
+      </section>}
+
+      {page === "models" && <section className="page-content">
+        <div className="page-title-row"><div><div className="eyebrow"><Cpu size={14}/> ON-DEVICE INFERENCE</div><h1>Model library</h1><p className="subheading">A growing catalog of models, from browser-sized experiments to high-end local systems.</p></div><div className="runtime-pill"><span/> BROWSER RUNTIME</div></div>
+        <div className="model-notice"><Gauge size={19}/><div><b>Quality over speed.</b><span>We surface larger and stronger models, but browser memory is a real limit. Model size, quantization, and WebGPU support determine what your device can run.</span></div></div>
+        <div className="model-toolbar"><div className="search-box"><Search size={16}/><input value={modelSearch} onChange={(event) => setModelSearch(event.target.value)} placeholder="Search models, families, specialties…"/></div><select value={tierFilter} onChange={(event) => setTierFilter(event.target.value)}><option>All</option><option>Browser-ready</option><option>Experimental</option><option>Advanced local</option><option>Server-class</option></select><span className="result-count">{visibleModels.length} MODELS</span></div>
+        <div className="model-list">{visibleModels.map((model) => <div className="model-row" key={model.id}><div className="model-symbol"><Cpu size={19}/></div><div className="model-info"><div className="model-name-line"><b>{model.name}</b>{model.recommended && <span className="recommended">FEATURED</span>}<span className={"tier tier-" + model.tier.toLowerCase().replaceAll(" ", "-")}>{model.tier}</span></div><div className="model-subline">{model.family} <span>·</span> {model.params} params <span>·</span> {model.specialty}</div><p>{model.description}</p><a href={model.source} target="_blank" rel="noreferrer">Model source ↗</a></div><div className="model-action">{loadedModel === model.id ? <span className="loaded-label">● LOADED</span> : model.runtime === "transformers" ? <button className="outline-button small" onClick={() => void loadModel(model)}><Download size={14}/> Load locally</button> : <span className="unavailable-label">{model.runtime === "remote" ? "NOT BROWSER-LOCAL" : "PLANNED RUNTIME"}</span>}</div></div>)}</div>
+        {modelStatus && <div className="status-panel"><div><b>Runtime status</b><button className="close-status" onClick={() => setModelStatus("")}><X size={15}/></button></div><p>{modelStatus}</p>{progress > 0 && progress < 100 && <div className="progress-track"><span style={{width: progress + "%"}}/></div>}{loadedModel && <button className="subtle-button" onClick={() => { unloadLocalModel(); setLoadedModel(null); setModelStatus("Model unloaded from this tab."); }}>Unload current model</button>}</div>}
+        <p className="fine-print">Catalog entries are not a guarantee that every checkpoint will load. The browser adapter attempts a WebGPU load and reports errors. Model downloads are fetched from their source; large downloads may consume substantial storage and memory. Always review each model's license and terms.</p>
+      </section>}
+
+      {page === "engine" && <section className="page-content"><div className="page-title-row"><div><div className="eyebrow">MULTI-MODEL ORCHESTRATION</div><h1>Engine studio</h1><p className="subheading">Build a chain of models, prompts, memory, and player input.</p></div><span className="tier tier-experimental">IN DEVELOPMENT</span></div><div className="engine-preview"><div className="engine-node"><span>01 · INPUT</span><b>Player action</b><small>Free-form text</small></div><div className="connector">→</div><div className="engine-node highlighted"><span>02 · AI NODE</span><b>Story director</b><small>Choose model + prompt</small></div><div className="connector">→</div><div className="engine-node"><span>03 · AI NODE</span><b>World narrator</b><small>Choose another model</small></div><div className="connector">→</div><div className="engine-node"><span>04 · OUTPUT</span><b>Next scene</b><small>Return to player</small></div></div><div className="empty-state compact"><div className="empty-icon"><WandSparkles size={22}/></div><b>Visual engine editor is the next milestone.</b><span>This preview shows the intended node sequence. Editing, mapping, and multi-node execution are not wired yet.</span></div></section>}
+
+      {page === "settings" && <section className="page-content"><div className="page-title-row"><div><div className="eyebrow">PREFERENCES & DATA</div><h1>Settings</h1><p className="subheading">Your data belongs to you. Manage local storage and backups.</p></div></div><div className="settings-card"><div className="settings-icon"><FolderOpen size={19}/></div><div><b>Story backups</b><span>Export your stories as a JSON file. Keep a backup somewhere safe.</span></div><button className="outline-button" onClick={exportStories}>Export stories ↗</button></div><div className="settings-card"><div className="settings-icon"><Library size={19}/></div><div><b>Local data</b><span>Stories and settings are stored in this browser's IndexedDB. Clearing browser data can erase them.</span></div></div><div className="settings-card"><div className="settings-icon"><Cpu size={19}/></div><div><b>Inference privacy</b><span>Local model generation stays in your browser. No hosted model is called automatically.</span></div></div></section>}
+    </main>
+
+    {showCreate && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreate(false); }}><div className="modal"><div className="modal-head"><div><div className="eyebrow">NEW WORLD</div><h2>Create a story</h2></div><button className="icon-button" onClick={() => setShowCreate(false)}><X size={18}/></button></div><label>Story title<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="The name of your world"/></label><label>Premise<textarea value={premise} onChange={(event) => setPremise(event.target.value)} placeholder="What is this story about?"/></label><label>Setting<input value={setting} onChange={(event) => setSetting(event.target.value)} placeholder="Where and when does it take place?"/></label><label>Opening scene<textarea value={opening} onChange={(event) => setOpening(event.target.value)} placeholder="Set the scene and give the player a reason to act…"/></label><div className="modal-footer"><button className="subtle-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" disabled={!title.trim()} onClick={() => void createStory()}>Create world <span>↗</span></button></div></div></div>}
+    {toast && <div className="toast"><span>{toast}</span><button onClick={() => setToast("")}><X size={14}/></button></div>}
+  </div>;
+}
+
+function StoryCard({ story, onOpen, onDelete }: { story: Story; onOpen: () => void; onDelete: () => void }) {
+  return <article className="story-card"><button className="story-open" onClick={onOpen}><div className="story-cover"><div className="cover-glow"/><Feather size={26}/><span>STORY WORLD</span></div><div className="story-card-body"><b>{story.title}</b><p>{story.premise || "A new world, waiting to be explored."}</p><span className="story-updated">UPDATED {new Date(story.updatedAt).toLocaleDateString()}</span></div></button><button className="delete-story" title="Delete story" onClick={onDelete}><Trash2 size={15}/></button></article>;
+}

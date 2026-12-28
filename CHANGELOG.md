@@ -4,6 +4,17 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Started the first working Brow AI application instead of leaving the repository as specification-only.
+- Added a React, TypeScript, and Vite static application shell with Overview, My Stories, Model Library, Engine Studio preview, and Settings navigation.
+- Added story creation, local interactive story sessions, IndexedDB persistence, and JSON export.
+- Added a Transformers.js WebGPU inference adapter with explicit load/generation errors.
+- Added a searchable catalog spanning Qwen, DeepSeek, Llama, Phi, Gemma, SmolLM, and Mistral model families.
+- Added honest compatibility tiers so experimental and advanced-local checkpoints are not misrepresented as ready-to-run browser models.
+- Added DeepSeek V4 Flash and V4.1 Flash as server-class catalog entries, not fake local downloads.
+- Added a dark responsive story-studio interface and local-first privacy messaging.
+
+## Previous
+
 - Expanded the README into the initial product and architecture specification.
 - Defined the story creator, interactive play experience, character/world data, memory and lore, local model library, and custom engine studio.
 - Recommended a React, TypeScript, and Vite starting stack while keeping browser model inference behind a replaceable provider interface.
