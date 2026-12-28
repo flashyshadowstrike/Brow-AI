@@ -4,6 +4,8 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Added a GitHub Actions build check that installs dependencies and runs the production TypeScript/Vite build on pushes and pull requests.
+
 - Improved local inference setup: detect WebGPU and select a WASM fallback when WebGPU is unavailable.
 - Changed story generation to send structured chat messages so supported model chat templates can be applied instead of relying on a raw concatenated prompt.
 - Added clearer runtime initialization and generation-response errors. Actual checkpoint support still requires device testing.
