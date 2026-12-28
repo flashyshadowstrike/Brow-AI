@@ -1,8 +1,9 @@
-import { pipeline, type TextGenerationPipeline } from "@huggingface/transformers";
+import { pipeline } from "@huggingface/transformers";
 
-let activePipeline: TextGenerationPipeline | null = null;
+type LocalGenerator = (prompt: string, options?: Record<string, unknown>) => Promise<unknown>;
+let activePipeline: LocalGenerator | null = null;
 let activeModelId: string | null = null;
-let loadingPromise: Promise<TextGenerationPipeline> | null = null;
+let loadingPromise: Promise<LocalGenerator> | null = null;
 
 export type LoadProgress = { status?: string; progress?: number; file?: string };
 
@@ -19,7 +20,7 @@ export async function loadLocalModel(
     device: "webgpu",
     dtype: "q4",
     progress_callback: (event: LoadProgress) => onProgress?.(event),
-  }) as Promise<TextGenerationPipeline>;
+  }) as unknown as Promise<LocalGenerator>;
 
   try {
     activePipeline = await loadingPromise;
@@ -41,7 +42,8 @@ export async function generateLocalText(
     return_full_text: false,
   });
   const first = Array.isArray(output) ? output[0] : output;
-  return String(first?.generated_text ?? "").trim();
+  if (!first || typeof first !== "object" || !("generated_text" in first)) return "";
+  return String((first as { generated_text?: unknown }).generated_text ?? "").trim();
 }
 
 export function unloadLocalModel(): void {

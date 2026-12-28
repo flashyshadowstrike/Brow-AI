@@ -9,7 +9,7 @@ All notable changes to Brow AI are documented here.
 - Added story creation, local interactive story sessions, IndexedDB persistence, and JSON export.
 - Added a Transformers.js WebGPU inference adapter with explicit load/generation errors.
 - Added a searchable catalog spanning Qwen, DeepSeek, Llama, Phi, Gemma, SmolLM, and Mistral model families.
-- Added honest compatibility tiers so experimental and advanced-local checkpoints are not misrepresented as ready-to-run browser models.
+- Added explicit browser-candidate, experimental, advanced-local, and server-class tiers so model compatibility is not overstated.
 - Added DeepSeek V4 Flash and V4.1 Flash as server-class catalog entries, not fake local downloads.
 - Added a dark responsive story-studio interface and local-first privacy messaging.
 

@@ -18,7 +18,6 @@ export default function App() {
   const [opening, setOpening] = useState("");
   const [modelSearch, setModelSearch] = useState("");
   const [tierFilter, setTierFilter] = useState("All");
-  const [selectedModel, setSelectedModel] = useState("onnx-community/Qwen3-1.7B");
   const [loadedModel, setLoadedModel] = useState<string | null>(getActiveModelId());
   const [modelStatus, setModelStatus] = useState("");
   const [progress, setProgress] = useState(0);
@@ -65,7 +64,6 @@ export default function App() {
         : "This model is catalogued for a future runtime and cannot be loaded yet.");
       return;
     }
-    setSelectedModel(model.id);
     setModelStatus("Preparing browser runtime…");
     setProgress(0);
     try {

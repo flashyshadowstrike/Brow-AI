@@ -14,7 +14,7 @@ The first application milestone is now in the repository:
 - Stories and settings stored locally in IndexedDB.
 - JSON story export.
 - Browser-side text generation adapter using Transformers.js and WebGPU.
-- Searchable model catalog with explicit browser-ready, experimental, advanced-local, and server-class labels.
+- Searchable model catalog with explicit browser candidate, experimental, advanced-local, and server-class labels.
 - DeepSeek V4 Flash is catalogued transparently as server-class; it is not falsely presented as a browser-downloadable model.
 
 ### Run locally
@@ -44,7 +44,7 @@ npm run preview
 
 Brow AI prioritizes output quality over raw speed. The catalog is intentionally broad, but catalog presence does not mean a checkpoint is supported by the current browser runtime. Each entry must be labelled honestly:
 
-- **Browser-ready:** candidate checkpoint for the current Transformers.js/WebGPU adapter.
+- **Browser candidate:** candidate checkpoint for the current Transformers.js/WebGPU adapter.
 - **Experimental:** browser load may fail because of architecture, ONNX export, quantization, or browser limitations.
 - **Advanced local:** larger models intended for future GGUF/WebGPU or other local-runtime adapters.
 - **Server-class:** models whose full weights require server-grade infrastructure. These are informational entries only; Brow AI does not send story data to them.
