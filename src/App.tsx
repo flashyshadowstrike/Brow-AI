@@ -83,9 +83,10 @@ export default function App() {
       const runtime = await loadLocalModel(model.id, (event) => {
         if (typeof event.progress === "number") setProgress(Math.round(event.progress));
         if (event.status) setModelStatus(event.status === "progress" ? "Downloading model files…" : event.status);
-      });
+      }, runtimePreference);
       setLoadedModel(model.id);
-      setModelStatus("Model loaded in this browser tab.");
+      setActiveRuntimeLabel(runtime.label + (runtime.fallbackUsed ? " (automatic fallback)" : ""));
+      setModelStatus("Model loaded in this browser tab using " + runtime.label + (runtime.fallbackUsed ? ". WebGPU failed, so Brow AI switched to WASM." : "."));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown model loading error.";
       setModelStatus("Could not load this model: " + message);
