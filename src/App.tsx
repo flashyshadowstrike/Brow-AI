@@ -4,6 +4,8 @@ import { models, type ModelEntry } from "./data/models";
 import { createId, deleteStory, getStories, saveStory, type Story } from "./lib/storage";
 import { generateLocalText, getActiveModelId, getActiveRuntime, loadLocalModel, loadGGUFModelFromUrl, unloadLocalModel, type RuntimePreference } from "./lib/inference";
 import { canLoadModel, estimateModelMemory, getDeviceProfile, type DeviceProfile } from "./lib/device";
+import StoryPanel from "./StoryPanel";
+import { buildContext, estimateTokens, type Run } from "./lib/context";
 
 type Page = "overview" | "stories" | "models" | "engine" | "settings";
 const starter: Story[] = [];
@@ -32,6 +34,7 @@ export default function App() {
   const [deviceProfile, setDeviceProfile] = useState<DeviceProfile | null>(null);
   const [runtimePreference, setRuntimePreference] = useState<RuntimePreference>("auto");
   const [activeRuntimeLabel, setActiveRuntimeLabel] = useState(getActiveRuntime()?.label ?? "No runtime loaded");
+  const [lastRun, setLastRun] = useState<{ id: string; run: Run } | null>(null);
 
   const [loading, setLoading] = useState(false);
   const deletedIds = useRef(new Set<string>());
@@ -159,39 +162,54 @@ export default function App() {
     }
   }
 
+  function updateStory(story: Story) {
+    setStories((current) => current.map((item) => item.id === story.id ? story : item));
+    void saveStory(story).catch(() => setToast("Could not save the story."));
+  }
+
+  async function generate(base: Story) {
+    setBusy(true);
+    try {
+      const budget = deviceProfile?.memoryBudgetGb ?? 2;
+      const { messages, parts } = buildContext(base, budget < 0.9 ? 6 : budget < 1.6 ? 9 : 14);
+      const start = performance.now();
+      const response = await generateLocalText(messages, { max_new_tokens: budget < 0.9 ? 96 : budget < 1.6 ? 160 : 280, temperature: 0.85 });
+      if (deletedIds.current.has(base.id)) return false;
+      const seconds = Math.max(0.001, (performance.now() - start) / 1000);
+      setLastRun({ id: base.id, run: { parts, input: parts.reduce((sum, p) => sum + p.tokens, 0), output: estimateTokens(response), seconds } });
+      updateStory({ ...base, updatedAt: Date.now(), messages: [...base.messages, { role: "assistant", content: response || "The scene pauses. What happens next?", at: Date.now() }] });
+      return true;
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Generation failed.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function sendMessage() {
     if (!activeStory || !playerInput.trim() || busy) return;
     if (!loadedModel || loading) { setToast("Open Model Library and load a browser-ready model first."); return; }
     const text = playerInput.trim();
-    const now = Date.now();
-    const updated: Story = { ...activeStory, updatedAt: now, messages: [...activeStory.messages, { role: "user", content: text, at: now }] };
-    setStories((current) => current.map((story) => story.id === updated.id ? updated : story));
+    const updated: Story = { ...activeStory, updatedAt: Date.now(), messages: [...activeStory.messages, { role: "user", content: text, at: Date.now() }] };
+    updateStory(updated);
     setPlayerInput("");
-    setBusy(true);
-    try {
-      const context = [
-        {
-          role: "system" as const,
-          content: "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Never decide the player's actions, dialogue, or thoughts. Keep the response focused on the current scene.\n\nSTORY: " + activeStory.title + "\nSETTING: " + activeStory.setting + "\nPREMISE: " + activeStory.premise,
-        },
-        ...updated.messages.slice(-(deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 0.9 ? 6 : deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 1.6 ? 9 : 14)).map((message) => ({
-          role: message.role === "user" ? "user" as const : "assistant" as const,
-          content: message.content,
-        })),
-      ];
-      const response = await generateLocalText(context, { max_new_tokens: deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 0.9 ? 96 : deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 1.6 ? 160 : 280, temperature: 0.85 });
-      const completed: Story = { ...updated, updatedAt: Date.now(), messages: [...updated.messages, { role: "assistant", content: response || "The scene pauses. What happens next?", at: Date.now() }] };
-      if (deletedIds.current.has(completed.id)) return;
-      await saveStory(completed);
-      setStories((current) => current.map((story) => story.id === completed.id ? completed : story));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Generation failed.";
-      setToast(message);
-      setStories((current) => current.map((story) => story.id === updated.id ? updated : story));
-      if (!deletedIds.current.has(updated.id)) { await saveStory(updated); setPlayerInput(""); }
-    } finally {
-      setBusy(false);
-    }
+    if (!(await generate(updated)) && !deletedIds.current.has(updated.id)) { updateStory(activeStory); setPlayerInput(text); }
+  }
+
+  async function regenerate() {
+    if (!activeStory || busy || loading || !loadedModel) return;
+    const messages = activeStory.messages;
+    if (messages.length < 2 || messages[messages.length - 1].role !== "assistant") return;
+    await generate({ ...activeStory, messages: messages.slice(0, -1) });
+  }
+
+  function undoTurn() {
+    if (!activeStory || busy) return;
+    const last = activeStory.messages.map((m) => m.role).lastIndexOf("user");
+    if (last < 0) return;
+    setPlayerInput(activeStory.messages[last].content);
+    updateStory({ ...activeStory, messages: activeStory.messages.slice(0, last) });
   }
 
   async function importStories(file: File) {
@@ -245,7 +263,7 @@ export default function App() {
       </section>}
 
       {page === "stories" && <section className="page-content">
-        {activeStory ? <div className="play-layout"><div className="play-header"><button className="back-link" onClick={() => setSelectedStory(null)}>← All stories</button><div className="play-meta"><span>INTERACTIVE STORY</span><b>{activeStory.title}</b></div><button className="outline-button small" onClick={() => removeStory(activeStory.id)}><Trash2 size={14}/> Delete</button></div><div className="scene-panel"><div className="scene-topline"><span>SCENE IN PROGRESS</span><span className="local-badge"><span/> LOCAL SESSION</span></div><div className="scene-content">{activeStory.messages.map((message, index) => <div key={index} className={message.role === "user" ? "message player-message" : "message narrator-message"}><span>{message.role === "user" ? "YOU" : "NARRATOR"}</span><p>{message.content}</p></div>)}{busy && <div className="typing"><span/><span/><span/> The story is unfolding…</div>}</div><div className="composer"><textarea value={playerInput} onChange={(event) => setPlayerInput(event.target.value)} placeholder="What do you do next?" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }}/><div className="composer-footer"><span>{loadedModel ? "Generating locally · " + (models.find((model) => model.id === loadedModel)?.name ?? "Model ready") : "Load a model in Model Library to generate"}</span><button className="primary-button" disabled={busy || !playerInput.trim()} onClick={() => void sendMessage()}>{busy ? "Generating…" : "Continue story ↗"}</button></div></div></div></div> : <><div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>My stories</h1><p className="subheading">Worlds you've created, ready to explore.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17}/> New story</button></div>{stories.length ? <div className="story-grid">{stories.map((story) => <StoryCard key={story.id} story={story} onOpen={() => setSelectedStory(story.id)} onDelete={() => removeStory(story.id)}/>)}</div> : <div className="empty-state"><div className="empty-icon"><BookOpen size={22}/></div><b>No stories yet</b><span>Every great world begins with an idea.</span><button className="outline-button" onClick={() => setShowCreate(true)}><Plus size={15}/> Create a story</button></div>}</>}
+        {activeStory ? <div className="play-layout"><div className="play-header"><button className="back-link" onClick={() => setSelectedStory(null)}>← All stories</button><div className="play-meta"><span>INTERACTIVE STORY</span><b>{activeStory.title}</b></div><button className="outline-button small" onClick={() => removeStory(activeStory.id)}><Trash2 size={14}/> Delete</button></div><div className="scene-panel"><div className="scene-topline"><span>SCENE IN PROGRESS</span><span className="local-badge"><span/> LOCAL SESSION</span></div><div className="scene-content">{activeStory.messages.map((message, index) => <div key={index} className={message.role === "user" ? "message player-message" : "message narrator-message"}><span>{message.role === "user" ? "YOU" : "NARRATOR"}</span><p>{message.content}</p></div>)}{busy && <div className="typing"><span/><span/><span/> The story is unfolding…</div>}</div><div className="composer"><textarea value={playerInput} onChange={(event) => setPlayerInput(event.target.value)} placeholder="What do you do next?" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(); } }}/><div className="composer-footer"><span>{loadedModel ? "Generating locally · " + (models.find((model) => model.id === loadedModel)?.name ?? "Model ready") : "Load a model in Model Library to generate"}</span><button className="primary-button" disabled={busy || !playerInput.trim()} onClick={() => void sendMessage()}>{busy ? "Generating…" : "Continue story ↗"}</button></div></div><div className="scene-actions"><button className="outline-button small" disabled={busy || !loadedModel} onClick={() => void regenerate()}>Regenerate</button><button className="outline-button small" disabled={busy} onClick={undoTurn}>Undo turn</button></div></div><StoryPanel key={activeStory.id} story={activeStory} run={lastRun?.id === activeStory.id ? lastRun.run : null} runtime={activeRuntimeLabel} disabled={busy} onChange={updateStory}/></div> : <><div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>My stories</h1><p className="subheading">Worlds you've created, ready to explore.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17}/> New story</button></div>{stories.length ? <div className="story-grid">{stories.map((story) => <StoryCard key={story.id} story={story} onOpen={() => setSelectedStory(story.id)} onDelete={() => removeStory(story.id)}/>)}</div> : <div className="empty-state"><div className="empty-icon"><BookOpen size={22}/></div><b>No stories yet</b><span>Every great world begins with an idea.</span><button className="outline-button" onClick={() => setShowCreate(true)}><Plus size={15}/> Create a story</button></div>}</>}
       </section>}
 
       {page === "models" && <section className="page-content">
