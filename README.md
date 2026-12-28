@@ -4,9 +4,34 @@ Brow AI is a local-first, browser-based interactive storytelling studio.
 
 Users create original worlds, stories, characters, and playable scenarios. They can download compatible language models to run locally in their browser, customize prompts, and build multi-step AI engines that pass information between model nodes and pause for user input.
 
-## Current implementation
+## Run Brow AI on Windows with Node.js
 
-The first application milestone is now in the repository:
+1. Install **Node.js 20 LTS or newer** from [nodejs.org](https://nodejs.org/). The installer includes npm.
+2. Download the project using the green **Code** button on GitHub, then choose **Download ZIP**.
+3. Extract the ZIP file.
+4. Open the extracted `Brow-AI` folder.
+5. Double-click **`start.bat`**. It installs dependencies the first time and starts Brow AI.
+6. Open the local URL printed in the terminal (normally `http://127.0.0.1:5173`).
+
+Keep the terminal window open while using the app. Press `Ctrl+C` in that window to stop it.
+
+### Run from a terminal instead
+
+Open PowerShell in the extracted project folder and run:
+
+```powershell
+npm install
+npm start
+```
+
+For a production build:
+
+```powershell
+npm run build
+npm run preview
+```
+
+## Current implementation
 
 - React + TypeScript + Vite static app shell.
 - Dark story-studio interface with Overview, My Stories, Model Library, Engine Studio preview, and Settings.
@@ -16,20 +41,6 @@ The first application milestone is now in the repository:
 - Browser-side text generation adapter using Transformers.js and WebGPU.
 - Searchable model catalog with explicit browser candidate, experimental, advanced-local, and server-class labels.
 - DeepSeek V4 Flash is catalogued transparently as server-class; it is not falsely presented as a browser-downloadable model.
-
-### Run locally
-
-```bash
-npm install
-npm run dev
-```
-
-Build the static site:
-
-```bash
-npm run build
-npm run preview
-```
 
 ## Product principles
 

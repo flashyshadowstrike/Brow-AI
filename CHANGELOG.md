@@ -4,6 +4,9 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Added a Node.js 20+ requirement and an `npm start` command for launching Brow AI locally.
+- Added a Windows `start.bat` launcher that checks for Node.js/npm, installs dependencies on first run, and starts the local app.
+- Reworked the README with downloadable ZIP, Windows setup, terminal, and production-build instructions.
 - Started the first working Brow AI application instead of leaving the repository as specification-only.
 - Added a React, TypeScript, and Vite static application shell with Overview, My Stories, Model Library, Engine Studio preview, and Settings navigation.
 - Added story creation, local interactive story sessions, IndexedDB persistence, and JSON export.
