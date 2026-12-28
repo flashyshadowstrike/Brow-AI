@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Boxes, Cpu, Download, Feather, FolderOpen, Gauge, Library, Plus, Search, Settings, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
 import { models, type ModelEntry } from "./data/models";
 import { createId, deleteStory, getStories, saveStory, type Story } from "./lib/storage";
@@ -33,6 +33,9 @@ export default function App() {
   const [runtimePreference, setRuntimePreference] = useState<RuntimePreference>("auto");
   const [activeRuntimeLabel, setActiveRuntimeLabel] = useState(getActiveRuntime()?.label ?? "No runtime loaded");
 
+  const [loading, setLoading] = useState(false);
+  const deletedIds = useRef(new Set<string>());
+
   useEffect(() => { getStories().then(setStories).catch(() => setToast("Local storage could not be opened in this browser.")); }, []);
 
   useEffect(() => { let active = true; getDeviceProfile().then((profile) => { if (active) setDeviceProfile(profile); }).catch(() => { if (active) setToast("Could not inspect device capabilities; using conservative defaults."); }); return () => { active = false; }; }, []);
@@ -62,6 +65,8 @@ export default function App() {
   }
 
   async function removeStory(id: string) {
+    if (!window.confirm("Delete this story? This cannot be undone.")) return;
+    deletedIds.current.add(id);
     await deleteStory(id);
     setStories((current) => current.filter((story) => story.id !== id));
     if (selectedStory === id) setSelectedStory(null);
@@ -88,6 +93,8 @@ export default function App() {
       setModelStatus(`Blocked by automatic memory protection. Estimated peak use: ${estimatedMemory} GB; this device budget: ${deviceProfile.memoryBudgetGb} GB. Try a smaller model or close other tabs.`);
       return;
     }
+    if (loading || busy || testingModel) { setModelStatus("Wait for the current operation to finish."); return; }
+    setLoading(true);
     setModelStatus("Preparing browser runtime…");
     setProgress(0);
     try {
@@ -101,12 +108,17 @@ export default function App() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown model loading error.";
       setModelStatus("Could not load this model: " + message);
+      if (!getActiveModelId()) { setLoadedModel(null); setActiveRuntimeLabel("No runtime loaded"); }
+    } finally {
+      setLoading(false);
     }
   }
 
 
   async function loadCustomGGUF() {
     if (!ggufUrl.trim()) return;
+    if (loading || busy || testingModel) { setModelStatus("Wait for the current operation to finish."); return; }
+    setLoading(true);
     setModelStatus("Preparing local GGUF runtime…");
     setProgress(0);
     try {
@@ -119,6 +131,9 @@ export default function App() {
       setModelStatus("GGUF loaded. Prompts and generation run locally in your browser.");
     } catch (error) {
       setModelStatus("Could not load GGUF: " + (error instanceof Error ? error.message : "Unknown error."));
+      if (!getActiveModelId()) { setLoadedModel(null); setActiveRuntimeLabel("No runtime loaded"); }
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -141,6 +156,7 @@ export default function App() {
 
   async function sendMessage() {
     if (!activeStory || !playerInput.trim() || busy) return;
+    if (!loadedModel || loading) { setToast("Open Model Library and load a browser-ready model first."); return; }
     const text = playerInput.trim();
     const now = Date.now();
     const updated: Story = { ...activeStory, updatedAt: now, messages: [...activeStory.messages, { role: "user", content: text, at: now }] };
@@ -148,11 +164,10 @@ export default function App() {
     setPlayerInput("");
     setBusy(true);
     try {
-      if (!loadedModel) throw new Error("Open Model Library and load a browser-ready model first.");
       const context = [
         {
           role: "system" as const,
-          content: "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Never decide the player's actions, dialogue, or thoughts. Keep the response focused on the current scene.\\n\\nSTORY: " + activeStory.title + "\\nSETTING: " + activeStory.setting + "\\nPREMISE: " + activeStory.premise,
+          content: "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Never decide the player's actions, dialogue, or thoughts. Keep the response focused on the current scene.\n\nSTORY: " + activeStory.title + "\nSETTING: " + activeStory.setting + "\nPREMISE: " + activeStory.premise,
         },
         ...updated.messages.slice(-(deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 0.9 ? 6 : deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 1.6 ? 9 : 14)).map((message) => ({
           role: message.role === "user" ? "user" as const : "assistant" as const,
@@ -161,16 +176,30 @@ export default function App() {
       ];
       const response = await generateLocalText(context, { max_new_tokens: deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 0.9 ? 96 : deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 1.6 ? 160 : 280, temperature: 0.85 });
       const completed: Story = { ...updated, updatedAt: Date.now(), messages: [...updated.messages, { role: "assistant", content: response || "The scene pauses. What happens next?", at: Date.now() }] };
+      if (deletedIds.current.has(completed.id)) return;
       await saveStory(completed);
       setStories((current) => current.map((story) => story.id === completed.id ? completed : story));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Generation failed.";
       setToast(message);
       setStories((current) => current.map((story) => story.id === updated.id ? updated : story));
-      await saveStory(updated);
+      if (!deletedIds.current.has(updated.id)) { await saveStory(updated); setPlayerInput(""); }
     } finally {
       setBusy(false);
     }
+  }
+
+  async function importStories(file: File) {
+    try {
+      const data: unknown = JSON.parse(await file.text());
+      const valid = Array.isArray(data) && data.every((s) => s && typeof s.id === "string" && typeof s.title === "string" && typeof s.updatedAt === "number" && Array.isArray(s.messages) && s.messages.every((m: { role?: unknown; content?: unknown }) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"));
+      if (!valid) throw new Error("invalid");
+      const existing = new Set(stories.map((s) => s.id));
+      const added = (data as Story[]).filter((s) => !existing.has(s.id));
+      for (const story of added) await saveStory(story);
+      setStories(await getStories());
+      setToast(`Imported ${added.length} new stories.`);
+    } catch { setToast("That file is not a valid Brow AI backup."); }
   }
 
   function exportStories() {
@@ -225,7 +254,7 @@ export default function App() {
 
       {page === "engine" && <section className="page-content"><div className="page-title-row"><div><div className="eyebrow">MULTI-MODEL ORCHESTRATION</div><h1>Engine studio</h1><p className="subheading">Build a chain of models, prompts, memory, and player input.</p></div><span className="tier tier-experimental">IN DEVELOPMENT</span></div><div className="engine-preview"><div className="engine-node"><span>01 · INPUT</span><b>Player action</b><small>Free-form text</small></div><div className="connector">→</div><div className="engine-node highlighted"><span>02 · AI NODE</span><b>Story director</b><small>Choose model + prompt</small></div><div className="connector">→</div><div className="engine-node"><span>03 · AI NODE</span><b>World narrator</b><small>Choose another model</small></div><div className="connector">→</div><div className="engine-node"><span>04 · OUTPUT</span><b>Next scene</b><small>Return to player</small></div></div><div className="empty-state compact"><div className="empty-icon"><WandSparkles size={22}/></div><b>Visual engine editor is the next milestone.</b><span>This preview shows the intended node sequence. Editing, mapping, and multi-node execution are not wired yet.</span></div></section>}
 
-      {page === "settings" && <section className="page-content"><div className="page-title-row"><div><div className="eyebrow">PREFERENCES & DATA</div><h1>Settings</h1><p className="subheading">Your data belongs to you. Manage local storage and backups.</p></div></div><div className="settings-card"><div className="settings-icon"><FolderOpen size={19}/></div><div><b>Story backups</b><span>Export your stories as a JSON file. Keep a backup somewhere safe.</span></div><button className="outline-button" onClick={exportStories}>Export stories ↗</button></div><div className="settings-card"><div className="settings-icon"><Library size={19}/></div><div><b>Local data</b><span>Stories and settings are stored in this browser's IndexedDB. Clearing browser data can erase them.</span></div></div><div className="settings-card"><div className="settings-icon"><Gauge size={19}/></div><div><b>Adaptive device performance</b><span>{deviceProfile ? `${deviceProfile.deviceClass} · ${deviceProfile.tier} · estimated model budget ${deviceProfile.memoryBudgetGb} GB · ${deviceProfile.webGpu ? "WebGPU available" : "WASM fallback"}. ${deviceProfile.explanation}` : "Checking device memory and GPU support…"}</span></div></div><div className="settings-card"><div className="settings-icon"><Cpu size={19}/></div><div><b>Inference privacy</b><span>Local model generation stays in your browser. No hosted model is called automatically.</span></div></div></section>}
+      {page === "settings" && <section className="page-content"><div className="page-title-row"><div><div className="eyebrow">PREFERENCES & DATA</div><h1>Settings</h1><p className="subheading">Your data belongs to you. Manage local storage and backups.</p></div></div><div className="settings-card"><div className="settings-icon"><FolderOpen size={19}/></div><div><b>Story backups</b><span>Export your stories as a JSON file. Keep a backup somewhere safe.</span></div><div style={{display:"flex",gap:8}}><button className="outline-button" onClick={exportStories}>Export stories ↗</button><label className="outline-button">Import<input type="file" accept=".json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importStories(file); event.target.value = ""; }}/></label></div></div><div className="settings-card"><div className="settings-icon"><Library size={19}/></div><div><b>Local data</b><span>Stories and settings are stored in this browser's IndexedDB. Clearing browser data can erase them.</span></div></div><div className="settings-card"><div className="settings-icon"><Gauge size={19}/></div><div><b>Adaptive device performance</b><span>{deviceProfile ? `${deviceProfile.deviceClass} · ${deviceProfile.tier} · estimated model budget ${deviceProfile.memoryBudgetGb} GB · ${deviceProfile.webGpu ? "WebGPU available" : "WASM fallback"}. ${deviceProfile.explanation}` : "Checking device memory and GPU support…"}</span></div></div><div className="settings-card"><div className="settings-icon"><Cpu size={19}/></div><div><b>Inference privacy</b><span>Local model generation stays in your browser. No hosted model is called automatically.</span></div></div></section>}
     </main>
 
     {showCreate && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreate(false); }}><div className="modal"><div className="modal-head"><div><div className="eyebrow">NEW WORLD</div><h2>Create a story</h2></div><button className="icon-button" onClick={() => setShowCreate(false)}><X size={18}/></button></div><label>Story title<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="The name of your world"/></label><label>Premise<textarea value={premise} onChange={(event) => setPremise(event.target.value)} placeholder="What is this story about?"/></label><label>Setting<input value={setting} onChange={(event) => setSetting(event.target.value)} placeholder="Where and when does it take place?"/></label><label>Opening scene<textarea value={opening} onChange={(event) => setOpening(event.target.value)} placeholder="Set the scene and give the player a reason to act…"/></label><div className="modal-footer"><button className="subtle-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" disabled={!title.trim()} onClick={() => void createStory()}>Create world <span>↗</span></button></div></div></div>}
