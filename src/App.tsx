@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Boxes, Cpu, Download, Feather, FolderOpen, Gauge, Library, Plus, Search, Settings, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
 import { models, type ModelEntry } from "./data/models";
 import { createId, deleteStory, getStories, saveStory, type Story } from "./lib/storage";
-import { generateLocalText, getActiveModelId, getActiveRuntime, loadLocalModel, unloadLocalModel, type RuntimePreference } from "./lib/inference";
+import { generateLocalText, getActiveModelId, getActiveRuntime, loadLocalModel, loadGGUFModelFromUrl, unloadLocalModel, type RuntimePreference } from "./lib/inference";
 import { canLoadModel, estimateModelMemory, getDeviceProfile, type DeviceProfile } from "./lib/device";
 
 type Page = "overview" | "stories" | "models" | "engine" | "settings";
@@ -18,6 +18,8 @@ export default function App() {
   const [setting, setSetting] = useState("");
   const [opening, setOpening] = useState("");
   const [modelSearch, setModelSearch] = useState("");
+  const [ggufUrl, setGgufUrl] = useState("");
+  const [ggufModelName, setGgufModelName] = useState("");
   const [tierFilter, setTierFilter] = useState("All");
   const [loadedModel, setLoadedModel] = useState<string | null>(getActiveModelId());
   const [modelStatus, setModelStatus] = useState("");
@@ -66,6 +68,7 @@ export default function App() {
   }
 
   async function loadModel(model: ModelEntry) {
+    if (model.runtime === "gguf") { setGgufModelName(model.name); setModelStatus("Paste a direct .gguf file URL in the loader below."); return; }
     if (model.runtime !== "transformers" && model.runtime !== "webllm") {
       setModelStatus(model.tier === "Server-class"
         ? "This model is not suitable for local browser inference. No data has been sent anywhere."
@@ -98,6 +101,24 @@ export default function App() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown model loading error.";
       setModelStatus("Could not load this model: " + message);
+    }
+  }
+
+
+  async function loadCustomGGUF() {
+    if (!ggufUrl.trim()) return;
+    setModelStatus("Preparing local GGUF runtime…");
+    setProgress(0);
+    try {
+      const runtime = await loadGGUFModelFromUrl(ggufUrl.trim(), ggufModelName || "Custom GGUF", (event) => {
+        if (typeof event.progress === "number") setProgress(event.progress);
+        if (event.status) setModelStatus(event.status);
+      });
+      setLoadedModel(ggufModelName || "Custom GGUF");
+      setActiveRuntimeLabel(runtime.label);
+      setModelStatus("GGUF loaded. Prompts and generation run locally in your browser.");
+    } catch (error) {
+      setModelStatus("Could not load GGUF: " + (error instanceof Error ? error.message : "Unknown error."));
     }
   }
 
@@ -194,10 +215,10 @@ export default function App() {
       </section>}
 
       {page === "models" && <section className="page-content">
-        <div className="page-title-row"><div><div className="eyebrow"><Cpu size={14}/> MODEL CATALOG</div><h1>Model library</h1><p className="subheading">Browse popular local and cloud models. Each entry clearly shows whether Brow AI can load it today or needs another runtime.</p></div><div className="runtime-pill"><span/> BROWSER RUNTIME</div></div>
+        <div className="page-title-row"><div><div className="eyebrow"><Cpu size={14}/> MODEL CATALOG</div><h1>Model library</h1><p className="subheading">Browse local model families. Inference runs on this device; cloud-only models are excluded.</p></div><div className="runtime-pill"><span/> BROWSER RUNTIME</div></div>
         <div className="model-notice"><Gauge size={19}/><div><b>Runtime: {activeRuntimeLabel} · Adaptive device memory · {deviceProfile ? `${deviceProfile.deviceClass} · ${deviceProfile.tier}` : "checking device…"}</b><span>{deviceProfile ? `Automatic model memory ceiling: ${deviceProfile.memoryBudgetGb} GB · ${deviceProfile.webGpu ? "WebGPU detected" : "WebGPU unavailable; WASM fallback"} · ${deviceProfile.memoryGb ? `${deviceProfile.memoryGb} GB reported RAM` : "RAM hint unavailable"}. ${deviceProfile.explanation}` : "Inspecting browser memory hints and GPU limits. The app will use conservative limits until this finishes."}</span></div></div>
-        <div className="model-toolbar"><select aria-label="Inference runtime" value={runtimePreference} onChange={(event) => setRuntimePreference(event.target.value as RuntimePreference)}><option value="auto">Runtime: Auto</option><option value="mlc">Runtime: MLC WebGPU</option><option value="webgpu">Runtime: Transformers WebGPU</option><option value="wasm">Runtime: Transformers WASM</option></select><div className="search-box"><Search size={16}/><input value={modelSearch} onChange={(event) => setModelSearch(event.target.value)} placeholder="Search models, families, specialties…"/></div><select value={tierFilter} onChange={(event) => setTierFilter(event.target.value)}><option>All</option><option>Browser candidate</option><option>Experimental</option><option>Advanced local</option><option>Server-class</option></select><span className="result-count">{visibleModels.length} MODELS</span></div>
-        <div className="model-list">{visibleModels.map((model) => <div className="model-row" key={model.id}><div className="model-symbol"><Cpu size={19}/></div><div className="model-info"><div className="model-name-line"><b>{model.name}</b>{model.recommended && <span className="recommended">FEATURED</span>}<span className={"tier tier-" + model.tier.toLowerCase().replaceAll(" ", "-")}>{model.tier}</span></div><div className="model-subline">{model.family} <span>·</span> {model.params} params <span>·</span> {model.specialty}{(model.runtime === "transformers" || model.runtime === "webllm") && <><span>·</span> ~{model.memoryGb ?? estimateModelMemory(model.params)} GB peak estimate</>}</div><p>{model.description}</p><a href={model.source} target="_blank" rel="noreferrer">Model source ↗</a></div><div className="model-action">{loadedModel === model.id ? <span className="loaded-label">● LOADED</span> : (model.runtime === "transformers" || model.runtime === "webllm") ? <button className="outline-button small" onClick={() => void loadModel(model)}><Download size={14}/> Load locally</button> : <span className="unavailable-label">{model.runtime === "remote" ? "NOT BROWSER-LOCAL" : "PLANNED RUNTIME"}</span>}</div></div>)}</div>
+        <div className="gguf-loader"><div><b>Load a GGUF model locally{ggufModelName ? " · " + ggufModelName : ""}</b><span>Paste a direct HTTPS .gguf file URL. The browser downloads it directly from the model host; Brow AI does not proxy it or run inference on a server.</span></div><input value={ggufUrl} onChange={(event) => setGgufUrl(event.target.value)} placeholder="https://huggingface.co/.../resolve/main/model.gguf" aria-label="Direct GGUF file URL"/><button className="outline-button" disabled={!ggufUrl.trim()} onClick={() => void loadCustomGGUF()}><Download size={14}/> Load on this device</button></div><div className="model-toolbar"><select aria-label="Inference runtime" value={runtimePreference} onChange={(event) => setRuntimePreference(event.target.value as RuntimePreference)}><option value="auto">Runtime: Auto</option><option value="mlc">Runtime: MLC WebGPU</option><option value="webgpu">Runtime: Transformers WebGPU</option><option value="wasm">Runtime: Transformers WASM</option></select><div className="search-box"><Search size={16}/><input value={modelSearch} onChange={(event) => setModelSearch(event.target.value)} placeholder="Search models, families, specialties…"/></div><select value={tierFilter} onChange={(event) => setTierFilter(event.target.value)}><option>All</option><option>Browser candidate</option><option>Experimental</option><option>Advanced local</option></select><span className="result-count">{visibleModels.length} MODELS</span></div>
+        <div className="model-list">{visibleModels.map((model) => <div className="model-row" key={model.id}><div className="model-symbol"><Cpu size={19}/></div><div className="model-info"><div className="model-name-line"><b>{model.name}</b>{model.recommended && <span className="recommended">FEATURED</span>}<span className={"tier tier-" + model.tier.toLowerCase().replaceAll(" ", "-")}>{model.tier}</span></div><div className="model-subline">{model.family} <span>·</span> {model.params} params <span>·</span> {model.specialty}{(model.runtime === "transformers" || model.runtime === "webllm") && <><span>·</span> ~{model.memoryGb ?? estimateModelMemory(model.params)} GB peak estimate</>}</div><p>{model.description}</p><a href={model.source} target="_blank" rel="noreferrer">Model source ↗</a></div><div className="model-action">{loadedModel === model.id ? <span className="loaded-label">● LOADED</span> : (model.runtime === "transformers" || model.runtime === "webllm") ? <button className="outline-button small" onClick={() => void loadModel(model)}><Download size={14}/> Load locally</button> : model.runtime === "gguf" ? <button className="outline-button small" onClick={() => void loadModel(model)}>Use GGUF URL</button> : <span className="unavailable-label">FORMAT NOT READY</span>}</div></div>)}</div>
         {modelStatus && <div className="status-panel"><div><b>Runtime status</b><button className="close-status" onClick={() => setModelStatus("")}><X size={15}/></button></div><p>{modelStatus}</p>{progress > 0 && progress < 100 && <div className="progress-track"><span style={{width: progress + "%"}}/></div>}{loadedModel && <div className="test-actions"><button className="outline-button small" disabled={testingModel} onClick={() => void testLoadedModel()}>{testingModel ? "Testing…" : "Test text generation"}</button><button className="subtle-button" onClick={() => { unloadLocalModel(); setLoadedModel(null); setActiveRuntimeLabel("No runtime loaded"); setTestResult(""); setModelStatus("Model unloaded from this tab."); }}>Unload current model</button></div>}{testResult && <p className="test-result">{testResult}</p>}</div>}
         <p className="fine-print">Catalog entries are not a guarantee that every checkpoint will load. The browser adapter attempts a WebGPU load and reports errors. Model downloads are fetched from their source; large downloads may consume substantial storage and memory. Always review each model's license and terms.</p>
       </section>}
