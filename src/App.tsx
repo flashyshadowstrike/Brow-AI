@@ -73,8 +73,16 @@ export default function App() {
       return;
     }
     if (!deviceProfile) { setModelStatus("Still checking device memory and GPU limits. Please try again in a moment."); return; }
-    if (!canLoadModel(model.params, deviceProfile)) {
-      setModelStatus(`Blocked by automatic memory protection. Estimated peak use: ${estimateModelMemory(model.params)} GB; this device budget: ${deviceProfile.memoryBudgetGb} GB. Try a smaller model or close other tabs.`);
+    const requestedRuntime: RuntimePreference = model.runtime === "webllm" ? "mlc" : runtimePreference;
+    if (model.runtime === "webllm" && runtimePreference !== "auto" && runtimePreference !== "mlc") {
+      setModelStatus("This checkpoint is compiled for MLC WebLLM. Select MLC WebGPU or Auto to load it."); return;
+    }
+    if (model.runtime === "transformers" && runtimePreference === "mlc") {
+      setModelStatus("This checkpoint uses the Transformers/ONNX format, not MLC. Select Auto, Transformers WebGPU, or Transformers WASM."); return;
+    }
+    const estimatedMemory = model.memoryGb ?? estimateModelMemory(model.params);
+    if (!canLoadModel(model.params, deviceProfile, model.memoryGb)) {
+      setModelStatus(`Blocked by automatic memory protection. Estimated peak use: ${estimatedMemory} GB; this device budget: ${deviceProfile.memoryBudgetGb} GB. Try a smaller model or close other tabs.`);
       return;
     }
     setModelStatus("Preparing browser runtime…");

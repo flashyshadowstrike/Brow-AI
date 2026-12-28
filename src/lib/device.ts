@@ -65,13 +65,13 @@ export async function getDeviceProfile(): Promise<DeviceProfile> {
 
 /** Approximate peak RAM/VRAM pressure for a quantized ONNX model plus runtime. */
 export function estimateModelMemory(params: string): number {
-  const match = params.match(/([0-9.]+)\s*B/i);
+  const match = params.match(/([0-9.]+)\s*(B|M)/i);
   if (!match) return Number.POSITIVE_INFINITY;
-  const billions = Number(match[1]);
+  const billions = Number(match[1]) / (match[2].toUpperCase() === "M" ? 1000 : 1);
   // Quantized weights, graph/runtime copies, and a modest context/KV allowance.
   return round(billions * 0.48 + 0.28);
 }
 
-export function canLoadModel(params: string, profile: DeviceProfile): boolean {
-  return estimateModelMemory(params) <= profile.memoryBudgetGb;
+export function canLoadModel(params: string, profile: DeviceProfile, overrideGb?: number): boolean {
+  return (overrideGb ?? estimateModelMemory(params)) <= profile.memoryBudgetGb;
 }

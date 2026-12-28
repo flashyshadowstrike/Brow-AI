@@ -4,6 +4,10 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Added model-specific runtime compatibility checks and explicit MLC-vs-Transformers selection handling.
+- Added a model-specific memory override for MLC checkpoints and corrected memory estimates for models listed in millions of parameters (M).
+
+
 - Integrated a second inference engine: MLC WebLLM, dynamically loaded only when an MLC checkpoint is selected.
 - Added a real MLC-compiled Qwen2.5 0.5B model entry with its own model-memory estimate and compatibility label.
 - Unified MLC and Transformers.js generation behind the same local chat interface, including model-load progress and unload handling.
