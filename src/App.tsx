@@ -90,13 +90,15 @@ export default function App() {
     try {
       if (!loadedModel) throw new Error("Open Model Library and load a browser-ready model first.");
       const context = [
-        "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Do not decide the player's actions or thoughts.",
-        "STORY: " + activeStory.title,
-        "SETTING: " + activeStory.setting,
-        "PREMISE: " + activeStory.premise,
-        ...updated.messages.slice(-12).map((message) => (message.role === "user" ? "PLAYER" : "NARRATOR") + ": " + message.content),
-        "NARRATOR:",
-      ].join("\n\n");
+        {
+          role: "system" as const,
+          content: "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Never decide the player's actions, dialogue, or thoughts. Keep the response focused on the current scene.\n\nSTORY: " + activeStory.title + "\nSETTING: " + activeStory.setting + "\nPREMISE: " + activeStory.premise,
+        },
+        ...updated.messages.slice(-14).map((message) => ({
+          role: message.role === "user" ? "user" as const : "assistant" as const,
+          content: message.content,
+        })),
+      ];
       const response = await generateLocalText(context, { max_new_tokens: 350, temperature: 0.85 });
       const completed: Story = { ...updated, updatedAt: Date.now(), messages: [...updated.messages, { role: "assistant", content: response || "The scene pauses. What happens next?", at: Date.now() }] };
       await saveStory(completed);

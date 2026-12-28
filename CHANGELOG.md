@@ -4,6 +4,10 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Improved local inference setup: detect WebGPU and select a WASM fallback when WebGPU is unavailable.
+- Changed story generation to send structured chat messages so supported model chat templates can be applied instead of relying on a raw concatenated prompt.
+- Added clearer runtime initialization and generation-response errors. Actual checkpoint support still requires device testing.
+
 - Added a Node.js 20+ requirement and an `npm start` command for launching Brow AI locally.
 - Added a Windows `start.bat` launcher that checks for Node.js/npm, installs dependencies on first run, and starts the local app.
 - Reworked the README with downloadable ZIP, Windows setup, terminal, and production-build instructions.
