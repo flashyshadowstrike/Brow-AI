@@ -4,6 +4,13 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Integrated a second inference engine: MLC WebLLM, dynamically loaded only when an MLC checkpoint is selected.
+- Added a real MLC-compiled Qwen2.5 0.5B model entry with its own model-memory estimate and compatibility label.
+- Unified MLC and Transformers.js generation behind the same local chat interface, including model-load progress and unload handling.
+- Added explicit MLC WebGPU runtime selection and model/runtime compatibility checks; Auto keeps the Transformers WebGPU-to-WASM fallback path.
+- Added WebLLM as a lazy dependency so its heavier engine bundle is not loaded until needed.
+
+
 - Fixed the narrative system prompt to use a valid multiline template literal so the TypeScript source parses correctly.
 - Made `npm start` and `npm run preview` listen on the local network, allowing a phone or tablet on the same private Wi-Fi to open Brow AI.
 - Adjusted story generation length and retained conversation context according to the detected device memory budget.

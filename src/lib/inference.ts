@@ -2,8 +2,16 @@ import { pipeline } from "@huggingface/transformers";
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 type LocalGenerator = (input: string | ChatMessage[], options?: Record<string, unknown>) => Promise<unknown>;
+type MLCGenerator = {
+  chat: { completions: { create: (options: {
+    messages: ChatMessage[];
+    max_tokens: number;
+    temperature: number;
+  }) => Promise<{ choices?: Array<{ message?: { content?: string | null } }> }> } };
+  unload?: () => Promise<void> | void;
+};
 
-export type RuntimeKind = "webgpu" | "wasm";
+export type RuntimeKind = "webgpu" | "wasm" | "mlc";
 export type RuntimePreference = "auto" | RuntimeKind;
 export type LoadProgress = { status?: string; progress?: number; file?: string };
 export type RuntimeInfo = {
@@ -14,34 +22,38 @@ export type RuntimeInfo = {
 };
 
 type RuntimeAdapter = {
-  kind: RuntimeKind;
+  kind: "webgpu" | "wasm";
   label: string;
   dtype: "q4" | "q8";
   available: () => boolean;
 };
 
-const adapters: Record<RuntimeKind, RuntimeAdapter> = {
+const adapters: Record<"webgpu" | "wasm", RuntimeAdapter> = {
   webgpu: {
     kind: "webgpu",
-    label: "WebGPU · GPU acceleration",
+    label: "Transformers.js · WebGPU",
     dtype: "q4",
     available: () => typeof navigator !== "undefined" && "gpu" in navigator,
   },
   wasm: {
     kind: "wasm",
-    label: "WASM · CPU fallback",
+    label: "Transformers.js · WASM CPU",
     dtype: "q8",
     available: () => typeof WebAssembly !== "undefined",
   },
 };
 
 let activePipeline: LocalGenerator | null = null;
+let activeMLCEngine: MLCGenerator | null = null;
 let activeModelId: string | null = null;
 let activeRuntime: RuntimeInfo | null = null;
 let loadingPromise: Promise<RuntimeInfo> | null = null;
 
 export function getAvailableRuntimes(): RuntimeKind[] {
-  return (Object.keys(adapters) as RuntimeKind[]).filter((kind) => adapters[kind].available());
+  const available: RuntimeKind[] = (Object.keys(adapters) as Array<"webgpu" | "wasm">)
+    .filter((kind) => adapters[kind].available());
+  if (typeof navigator !== "undefined" && "gpu" in navigator) available.unshift("mlc");
+  return available;
 }
 
 export function getRuntimeInfo(): RuntimeInfo | null {
@@ -56,7 +68,7 @@ export function getActiveRuntime(): RuntimeInfo | null {
   return activeRuntime;
 }
 
-async function createPipeline(
+async function createTransformersPipeline(
   modelId: string,
   adapter: RuntimeAdapter,
   onProgress?: (progress: LoadProgress) => void,
@@ -70,30 +82,61 @@ async function createPipeline(
   return result as unknown as LocalGenerator;
 }
 
+async function createMLCEngine(
+  modelId: string,
+  onProgress?: (progress: LoadProgress) => void,
+): Promise<MLCGenerator> {
+  if (typeof navigator === "undefined" || !("gpu" in navigator)) {
+    throw new Error("MLC WebLLM requires WebGPU. Select Transformers WASM for a CPU fallback.");
+  }
+  onProgress?.({ status: "Starting MLC WebLLM · WebGPU…" });
+  const { CreateMLCEngine } = await import("@mlc-ai/web-llm");
+  const engine = await CreateMLCEngine(modelId, {
+    initProgressCallback: (report: { text?: string; progress?: number }) => {
+      const progress = typeof report.progress === "number"
+        ? Math.round(report.progress <= 1 ? report.progress * 100 : report.progress)
+        : undefined;
+      onProgress?.({ status: report.text ?? "Downloading and compiling MLC model…", progress });
+    },
+  });
+  return engine as unknown as MLCGenerator;
+}
+
 /**
- * Load a Transformers.js checkpoint using the selected local backend.
- * Auto prefers WebGPU and falls back to WASM if GPU initialization/model
- * execution setup fails. Both paths stay entirely in this browser.
+ * Loads one local model through either MLC WebLLM or Transformers.js.
+ * Auto is for Transformers checkpoints: WebGPU first, then WASM fallback.
+ * MLC checkpoints use their own MLC-compiled model IDs and WebGPU engine.
  */
 export async function loadLocalModel(
   modelId: string,
   onProgress?: (progress: LoadProgress) => void,
   preference: RuntimePreference = "auto",
 ): Promise<RuntimeInfo> {
-  if (activePipeline && activeModelId === modelId) {
-    if (preference === "auto" || activeRuntime?.device === preference) return activeRuntime!;
+  if (activeModelId === modelId && activeRuntime) {
+    if (preference === "auto" || activeRuntime.device === preference) return activeRuntime;
     unloadLocalModel();
   }
   if (loadingPromise) {
     await loadingPromise;
-    if (activePipeline && activeModelId === modelId) return activeRuntime!;
+    if (activeModelId === modelId && activeRuntime) return activeRuntime;
   }
 
-  activePipeline = null;
-  activeModelId = null;
-  activeRuntime = null;
+  unloadLocalModel();
+  const loadMLC = async (): Promise<RuntimeInfo> => {
+    const engine = await createMLCEngine(modelId, onProgress);
+    activeMLCEngine = engine;
+    activeModelId = modelId;
+    activeRuntime = { device: "mlc", dtype: "q4", label: "MLC WebLLM · WebGPU", fallbackUsed: false };
+    return activeRuntime;
+  };
 
-  const order: RuntimeKind[] = preference === "auto"
+  if (preference === "mlc") {
+    const task = loadMLC();
+    loadingPromise = task;
+    try { return await task; } finally { loadingPromise = null; }
+  }
+
+  const order: Array<"webgpu" | "wasm"> = preference === "auto"
     ? (adapters.webgpu.available() ? ["webgpu", "wasm"] : ["wasm"])
     : [preference];
 
@@ -104,7 +147,7 @@ export async function loadLocalModel(
       failures.push(`${adapter.label} is unavailable in this browser.`);
       continue;
     }
-    const task = createPipeline(modelId, adapter, onProgress).then((generator) => {
+    const task = createTransformersPipeline(modelId, adapter, onProgress).then((generator) => {
       activePipeline = generator;
       activeModelId = modelId;
       activeRuntime = {
@@ -137,6 +180,18 @@ export async function generateLocalText(
   messages: ChatMessage[],
   options: { max_new_tokens?: number; temperature?: number } = {},
 ): Promise<string> {
+  if (activeMLCEngine) {
+    const output = await activeMLCEngine.chat.completions.create({
+      messages,
+      max_tokens: options.max_new_tokens ?? 350,
+      temperature: options.temperature ?? 0.85,
+    });
+    const content = output.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+      throw new Error("The MLC model returned an empty or unexpected response.");
+    }
+    return content.trim();
+  }
   if (!activePipeline) throw new Error("Load a local model first.");
   const output = await activePipeline(messages, {
     max_new_tokens: options.max_new_tokens ?? 350,
@@ -161,8 +216,10 @@ export async function generateLocalText(
 }
 
 export function unloadLocalModel(): void {
+  const oldEngine = activeMLCEngine;
+  activeMLCEngine = null;
   activePipeline = null;
   activeModelId = null;
   activeRuntime = null;
+  if (oldEngine?.unload) void oldEngine.unload();
 }
-

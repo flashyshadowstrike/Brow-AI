@@ -8,11 +8,13 @@ export type ModelEntry = {
   specialty: string;
   description: string;
   source: string;
-  runtime: "transformers" | "future" | "remote";
+  runtime: "transformers" | "webllm" | "future" | "remote";
+  memoryGb?: number;
   recommended?: boolean;
 };
 
 export const models: ModelEntry[] = [
+  { id: "Qwen2.5-0.5B-Instruct-q4f16_1-MLC", name: "Qwen2.5 0.5B Instruct · MLC", family: "Qwen 2.5", params: "0.5B", tier: "Browser candidate", specialty: "MLC WebGPU · low-memory starter", description: "MLC-compiled Qwen2.5 checkpoint supported by WebLLM. Requires WebGPU; model files are downloaded and cached locally on first load.", source: "https://huggingface.co/mlc-ai/Qwen2.5-0.5B-Instruct-q4f16_1-MLC", runtime: "webllm", memoryGb: 1.1, recommended: true },
   { id: "onnx-community/Qwen3-4B-Instruct-2507", name: "Qwen3 4B Instruct", family: "Qwen 3", params: "4B", tier: "Experimental", specialty: "Reasoning · writing · general", description: "A stronger general-purpose candidate. Browser memory and model-file compatibility must be checked on load.", source: "https://huggingface.co/onnx-community/Qwen3-4B-Instruct-2507", runtime: "transformers", recommended: true },
   { id: "onnx-community/Qwen3-1.7B", name: "Qwen3 1.7B", family: "Qwen 3", params: "1.7B", tier: "Browser candidate", specialty: "General · multilingual", description: "Compact Qwen3 option for local experiments.", source: "https://huggingface.co/onnx-community/Qwen3-1.7B", runtime: "transformers", recommended: true },
   { id: "onnx-community/Qwen3-0.6B", name: "Qwen3 0.6B", family: "Qwen 3", params: "0.6B", tier: "Browser candidate", specialty: "Lightweight · quick tests", description: "Small model for checking the local runtime and low-memory devices.", source: "https://huggingface.co/onnx-community/Qwen3-0.6B", runtime: "transformers" },
