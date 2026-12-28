@@ -101,3 +101,13 @@ The mobile layout uses a bottom navigation bar, safe-area padding, larger touch 
 ## BrowserAI-inspired runtime direction
 
 The reference project demonstrates a multi-engine browser architecture (WebGPU-accelerated MLC, Transformers, and a WASM/GGUF route) with explicit model loading and progress. Brow AI is adopting the useful architectural ideas—runtime-aware model selection, local inference, load progress, and device-aware safeguards—without copying BrowserAI's code or claiming its engines/models are already integrated. The current active adapter remains Transformers.js; additional engines require separate compatibility and device testing.
+
+
+## Local inference runtimes
+
+The current runtime adapter layer supports two Transformers.js execution backends:
+
+- **WebGPU** — preferred in Auto mode when the browser exposes WebGPU; uses the configured 4-bit quantization path.
+- **WASM** — CPU/WebAssembly fallback; uses the configured 8-bit quantization path and is generally slower.
+
+The Model Library lets users choose Auto, WebGPU-only, or WASM-only. Auto tries WebGPU first and then retries with WASM if GPU initialization or model loading fails. The selected runtime and fallback are reported in the interface. These are two backends under Transformers.js, not separate MLC/llama.cpp engines. MLC/WebLLM and GGUF engines remain future work and must not be shown as available until integrated and tested.

@@ -2,7 +2,22 @@
 
 All notable changes to Brow AI are documented here.
 
-## Unreleased\n\n- Fixed the GitHub Actions Node setup step so dependency installation can run in repositories without a committed npm lockfile.\n\n\n- Added adaptive device profiling using browser memory hints, processor concurrency, and WebGPU adapter limits; calculates a conservative per-device model memory ceiling and blocks candidates estimated to exceed it.\n- Added estimated peak memory requirements beside browser-runtime model entries.\n- Reworked narrow-screen navigation into a fixed, safe-area-aware bottom bar with larger touch targets and responsive model rows.\n- Documented the BrowserAI-inspired multi-runtime direction while clearly distinguishing architectural inspiration from engines not yet integrated.\n
+## Unreleased
+
+- Replaced the single-path inference loader with a runtime adapter registry for Transformers.js WebGPU and WASM backends.
+- Added Auto, WebGPU-only, and WASM-only runtime selection; Auto prefers WebGPU and falls back to WASM when GPU loading fails.
+- Added active-runtime reporting and explicit fallback status in the model library.
+- Fixed literal escaped newline characters in App.tsx and normalized the Unreleased changelog section.
+
+
+- Fixed the GitHub Actions Node setup step so dependency installation can run in repositories without a committed npm lockfile.
+
+
+- Added adaptive device profiling using browser memory hints, processor concurrency, and WebGPU adapter limits; calculates a conservative per-device model memory ceiling and blocks candidates estimated to exceed it.
+- Added estimated peak memory requirements beside browser-runtime model entries.
+- Reworked narrow-screen navigation into a fixed, safe-area-aware bottom bar with larger touch targets and responsive model rows.
+- Documented the BrowserAI-inspired multi-runtime direction while clearly distinguishing architectural inspiration from engines not yet integrated.
+
 
 - Added an in-app local generation test so users can verify a loaded model produces text before starting a story.
 
