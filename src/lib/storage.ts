@@ -11,6 +11,8 @@ export type Story = {
   opening: string;
   createdAt: number;
   updatedAt: number;
+  lore?: { name: string; keywords: string; content: string; always: boolean }[];
+  memory?: string[];
   messages: { role: "user" | "assistant"; content: string; at: number }[];
 };
 
