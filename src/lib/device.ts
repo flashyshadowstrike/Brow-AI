@@ -46,12 +46,11 @@ export async function getDeviceProfile(): Promise<DeviceProfile> {
   let budget = Math.min(ceiling, Math.max(floor, assumedMemory * fraction));
   if (!webGpu) budget = Math.min(budget, mobile ? 0.65 : 1.5);
   if (cores !== null && cores <= 4) budget = Math.min(budget, mobile ? 0.55 : 1.1);
-  if (adapterMaxBufferGb !== null && adapterMaxBufferGb < 1) budget = Math.min(budget, 0.55);
 
   const tier = budget < 0.8 ? "constrained" : budget < 1.8 ? "balanced" : "capable";
   const explanation = reportedMemory === null
     ? "This browser hides its device-memory estimate. Brow AI is using a conservative device-class fallback."
-    : "Based on the browser's coarse device-memory hint, processor count, and available WebGPU limits.";
+    : "Based on the browser's coarse device-memory hint, processor concurrency, and WebGPU availability. The adapter buffer limit is not total VRAM.";
   return {
     deviceClass: mobile ? "mobile" : "desktop",
     memoryGb: reportedMemory,
