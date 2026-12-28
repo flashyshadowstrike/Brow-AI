@@ -11,7 +11,7 @@ Users create original worlds, stories, characters, and playable scenarios. They 
 3. Extract the ZIP file.
 4. Open the extracted `Brow-AI` folder.
 5. Double-click **`start.bat`**. It installs dependencies the first time and starts Brow AI.
-6. Open the local URL printed in the terminal (normally `http://127.0.0.1:5173`).
+6. Open the local URL printed in the terminal (normally `http://localhost:5173`). To use Brow AI from a phone or tablet on the same trusted Wi-Fi, find your computer’s LAN IPv4 address (for example with `ipconfig` on Windows) and open `http://YOUR-COMPUTER-IP:5173` on the mobile device. Allow Node.js through Windows Firewall for private networks if prompted. Do not expose the Vite development server directly to the public internet.
 
 Keep the terminal window open while using the app. Press `Ctrl+C` in that window to stop it.
 
@@ -38,7 +38,7 @@ npm run preview
 - Story creation and interactive play flow.
 - Stories and settings stored locally in IndexedDB.
 - JSON story export.
-- Browser-side text generation adapter using Transformers.js and WebGPU.
+- Browser-side text generation adapter using Transformers.js with selectable Auto, WebGPU, and WASM runtimes; Auto falls back to WASM if WebGPU initialization fails.
 - Searchable model catalog with explicit browser candidate, experimental, advanced-local, and server-class labels.
 - DeepSeek V4 Flash is catalogued transparently as server-class; it is not falsely presented as a browser-downloadable model.
 
@@ -60,7 +60,7 @@ Brow AI prioritizes output quality over raw speed. The catalog is intentionally 
 - **Advanced local:** larger models intended for future GGUF/WebGPU or other local-runtime adapters.
 - **Server-class:** models whose full weights require server-grade infrastructure. These are informational entries only; Brow AI does not send story data to them.
 
-The current inference adapter uses Transformers.js with WebGPU and 4-bit quantization where supported. The model catalog and adapter must be tested together on actual browsers and devices before any checkpoint is promoted to stable support. Do not claim that a model is supported merely because its Hugging Face repository exists.
+The current inference adapter uses Transformers.js with WebGPU and 4-bit quantization where supported, plus a WASM backend for compatibility on browsers without working WebGPU. Runtime selection is available in the Model Library. The model catalog and adapter must be tested together on actual browsers and devices before any checkpoint is promoted to stable support. Do not claim that a model is supported merely because its Hugging Face repository exists.
 
 DeepSeek V4 Flash is included in the catalog, but its published model is approximately 284B total parameters and is not a realistic browser-local download. Hosted DeepSeek API models are not silently used by Brow AI.
 
@@ -111,3 +111,12 @@ The current runtime adapter layer supports two Transformers.js execution backend
 - **WASM** — CPU/WebAssembly fallback; uses the configured 8-bit quantization path and is generally slower.
 
 The Model Library lets users choose Auto, WebGPU-only, or WASM-only. Auto tries WebGPU first and then retries with WASM if GPU initialization or model loading fails. The selected runtime and fallback are reported in the interface. These are two backends under Transformers.js, not separate MLC/llama.cpp engines. MLC/WebLLM and GGUF engines remain future work and must not be shown as available until integrated and tested.
+
+
+## Mobile devices and adaptive memory
+
+The app switches to a touch-friendly bottom navigation and responsive layouts on narrow screens. A phone or tablet can open the app over the same trusted Wi-Fi network while Node.js runs on your computer.
+
+Brow AI estimates a conservative model-memory budget using the browser's coarse Device Memory hint when available, device class, CPU concurrency, and WebGPU availability. It blocks catalog candidates whose estimated peak memory exceeds that budget and automatically reduces generation length and retained conversation context on constrained devices. The runtime can fall back from WebGPU to WASM.
+
+Browsers do not expose exact free RAM or total VRAM, and websites cannot set a hard system/GPU memory ceiling. The displayed budget is a planning estimate, not a guarantee. WebGPU support varies by mobile operating system and browser; WASM is the compatibility fallback and may be slower.
