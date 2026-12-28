@@ -66,7 +66,7 @@ export default function App() {
         : "This model is catalogued for a future runtime and cannot be loaded yet.");
       return;
     }
-    if (deviceProfile && !canLoadModel(model.params, deviceProfile)) {\n      setModelStatus(`Blocked by automatic memory protection. Estimated peak use: ${estimateModelMemory(model.params)} GB; this device budget: ${deviceProfile.memoryBudgetGb} GB. Try a smaller model or close other tabs.`);\n      return;\n    }\n    setModelStatus("Preparing browser runtime…");
+    if (!deviceProfile) { setModelStatus("Still checking device memory and GPU limits. Please try again in a moment."); return; }\n    if (!canLoadModel(model.params, deviceProfile)) {\n      setModelStatus(`Blocked by automatic memory protection. Estimated peak use: ${estimateModelMemory(model.params)} GB; this device budget: ${deviceProfile.memoryBudgetGb} GB. Try a smaller model or close other tabs.`);\n      return;\n    }\n    setModelStatus("Preparing browser runtime…");
     setProgress(0);
     try {
       await loadLocalModel(model.id, (event) => {
@@ -149,10 +149,10 @@ export default function App() {
         <button className={page === "stories" ? "nav-item active" : "nav-item"} onClick={() => { setPage("stories"); setSelectedStory(null); }}><BookOpen size={17}/> My stories <span className="nav-count">{stories.length}</span></button>
         <button className={page === "models" ? "nav-item active" : "nav-item"} onClick={() => setPage("models")}><Cpu size={17}/> Model library</button>
         <button className={page === "engine" ? "nav-item active" : "nav-item"} onClick={() => setPage("engine")}><WandSparkles size={17}/> Engine studio <span className="soon">SOON</span></button>
+        <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")}><Settings size={17}/> Settings</button>
       </nav>
       <div className="sidebar-bottom">
         <div className="local-card"><div className="local-indicator"/><div><b>Local-first mode</b><span>Your stories stay on this device</span></div></div>
-        <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")}><Settings size={17}/> Settings</button>
         <div className="version">BROW AI <span>0.1.0 PREVIEW</span></div>
       </div>
     </aside>
