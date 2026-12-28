@@ -2,7 +2,7 @@
 
 All notable changes to Brow AI are documented here.
 
-## Unreleased
+## Unreleased\n\n- Added adaptive device profiling using browser memory hints, processor concurrency, and WebGPU adapter limits; calculates a conservative per-device model memory ceiling and blocks candidates estimated to exceed it.\n- Added estimated peak memory requirements beside browser-runtime model entries.\n- Reworked narrow-screen navigation into a fixed, safe-area-aware bottom bar with larger touch targets and responsive model rows.\n- Documented the BrowserAI-inspired multi-runtime direction while clearly distinguishing architectural inspiration from engines not yet integrated.\n
 
 - Added an in-app local generation test so users can verify a loaded model produces text before starting a story.
 

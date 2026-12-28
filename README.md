@@ -88,3 +88,16 @@ Brow AI should be deployable as a static website on a free static-hosting tier. 
 - **Privacy:** Make it clear that story content and inference remain local unless the user deliberately exports or shares data or uses an optional external service.
 
 Free hosting providers have quotas and terms that can change. The project should avoid depending on any one provider-specific backend feature.
+
+
+## Adaptive mobile and memory handling
+
+Brow AI now reads browser-exposed hardware hints (coarse `navigator.deviceMemory`, processor concurrency, and WebGPU adapter limits) and calculates a conservative **application model-memory ceiling**. The ceiling is automatically lower on phones/tablets, reduced further when WebGPU is unavailable or the device reports few CPU cores, and higher on capable desktops. Model rows show an approximate peak-memory estimate and the loader refuses candidates above the current ceiling.
+
+These are estimates, not a measurement of free RAM or a guarantee against browser/OS memory pressure. Browsers intentionally hide exact free-memory data, and some mobile browsers do not expose `deviceMemory` or WebGPU. In those cases Brow AI uses a conservative fallback. A model that passes the estimate can still fail due to its ONNX export, browser backend, GPU limits, or actual memory availability.
+
+The mobile layout uses a bottom navigation bar, safe-area padding, larger touch targets, and a single-column model list. The UI is designed to remain usable on narrow phone screens as well as tablets and desktops.
+
+## BrowserAI-inspired runtime direction
+
+The reference project demonstrates a multi-engine browser architecture (WebGPU-accelerated MLC, Transformers, and a WASM/GGUF route) with explicit model loading and progress. Brow AI is adopting the useful architectural ideas—runtime-aware model selection, local inference, load progress, and device-aware safeguards—without copying BrowserAI's code or claiming its engines/models are already integrated. The current active adapter remains Transformers.js; additional engines require separate compatibility and device testing.
