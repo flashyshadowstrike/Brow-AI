@@ -4,6 +4,14 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Made the visible model catalog client-only by excluding cloud-only entries; hosted inference models are not listed.
+- Added the wllama/llama.cpp GGUF runtime for in-browser local model execution with WebGPU/WASM.
+- Added a direct GGUF URL loader. Model files are fetched by the browser from the model host and are never proxied through Brow AI hosting.
+- Expanded the local catalog with major GPT-OSS, Qwen, Gemma, Llama, DeepSeek, Phi, Granite, and other family size variants.
+- Added GGUF URL-required controls so catalog entries are not misrepresented as one-click compatible checkpoints.
+- Updated README privacy and deployment guarantees: static hosting serves assets only; prompts and inference stay on the device.
+
+
 - Expanded the searchable catalog with popular models and families from LM Studio, including Mistral 5 Nano, Qwen4, Gemma 4, Qwen3.8/3.6/3.5, DeepSeek V4.1 Flash 1214, GLM 5.4, Nemotron, Devstral, Ministral, Phi, and more.
 - Added clear local-download versus cloud-only catalog metadata and direct LM Studio source links; new GGUF/MLX entries are marked Planned Runtime until Brow AI has a compatible loader.
 - Updated Model Library wording to distinguish the model catalog from currently supported on-device inference.

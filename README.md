@@ -31,6 +31,10 @@ npm run build
 npm run preview
 ```
 
+## Client-only inference guarantee
+
+The static hosting provider serves only Brow AI application assets. It does not receive prompts, execute models, proxy model files, or host user story sessions. Model files are fetched directly by the browser from their model host. GGUF inference uses wllama/llama.cpp in the browser through WebGPU or WebAssembly. Cloud-only offerings are excluded from the visible catalog. Large models may still exceed the memory and browser limits of ordinary devices.
+
 ## Current implementation
 
 - React + TypeScript + Vite static app shell.
@@ -38,10 +42,10 @@ npm run preview
 - Story creation and interactive play flow.
 - Stories and settings stored locally in IndexedDB.
 - JSON story export.
-- Browser-side text generation through two engines: Transformers.js (WebGPU/WASM) and MLC WebLLM (WebGPU), with a shared chat-generation interface.
+- Browser-side text generation through Transformers.js (WebGPU/WASM), MLC WebLLM (WebGPU), and llama.cpp via wllama (GGUF with browser WebGPU/WASM).
 - Expanded model catalog based on LM Studio's current catalog, including popular Mistral, Qwen, Gemma, DeepSeek, GLM, Nemotron, Llama-family alternatives, and other local/cloud model families.
-- Explicit local-download vs cloud-only labels and source links; catalog entries are not represented as supported browser checkpoints.
-- DeepSeek V4 Flash is catalogued transparently as server-class; it is not falsely presented as a browser-downloadable model.
+- Client-only model catalog: cloud-only entries are excluded. Compatible GGUF files can be loaded from a direct HTTPS file URL into the browser runtime.
+- No hosted inference APIs or model proxy are used. Model files are fetched directly by the browser from their model host.
 
 ## Product principles
 
@@ -59,9 +63,9 @@ Brow AI prioritizes output quality over raw speed. The catalog is intentionally 
 - **Browser candidate:** candidate checkpoint for the current Transformers.js/WebGPU adapter.
 - **Experimental:** browser load may fail because of architecture, ONNX export, quantization, or browser limitations.
 - **Advanced local:** larger models intended for future GGUF/WebGPU or other local-runtime adapters.
-- **Server-class:** models whose full weights require server-grade infrastructure. These are informational entries only; Brow AI does not send story data to them.
+- **GGUF URL required:** models whose full weights require server-grade infrastructure. These are informational entries only; Brow AI does not send story data to them.
 
-The current inference adapter uses Transformers.js with WebGPU and 4-bit quantization where supported, plus a WASM backend for compatibility on browsers without working WebGPU. Runtime selection is available in the Model Library. The model catalog and adapter must be tested together on actual browsers and devices before any checkpoint is promoted to stable support. Do not claim that a model is supported merely because its Hugging Face repository exists.
+The inference adapters use Transformers.js, MLC WebLLM, and wllama/llama.cpp. wllama loads compatible GGUF files directly in the browser, using WebGPU where available and WebAssembly CPU execution where needed. A direct GGUF file URL is required; a model page URL is not sufficient. Runtime selection is available in the Model Library. The model catalog and adapter must be tested together on actual browsers and devices before any checkpoint is promoted to stable support. Do not claim that a model is supported merely because its Hugging Face repository exists.
 
 DeepSeek V4 Flash is included in the catalog, but its published model is approximately 284B total parameters and is not a realistic browser-local download. Hosted DeepSeek API models are not silently used by Brow AI.
 
@@ -107,14 +111,15 @@ The reference project demonstrates a multi-engine browser architecture (WebGPU-a
 ## Local inference runtimes
 
 - **Transformers.js** supports compatible ONNX checkpoints with WebGPU or WASM CPU execution. Auto prefers WebGPU and retries with WASM if the GPU load fails.
-- **MLC WebLLM** loads MLC-compiled checkpoints through its separate WebGPU engine. The initial catalog includes Qwen2.5 0.5B Instruct in MLC format.
+- **MLC WebLLM** loads MLC-compiled checkpoints through its separate WebGPU engine.
+- **wllama / llama.cpp** loads compatible GGUF files directly in-browser. Model downloads are fetched from the model host, cached locally where supported, and executed on-device.
 - These engines use different checkpoint formats; a model cannot be switched between them just by changing a runtime dropdown.
 
 MLC requires WebGPU and does not silently fall back to CPU. Use a Transformers/WASM model on browsers without WebGPU. First-time model loading downloads and caches model artifacts in the browser and can take time/storage. Model entries remain browser candidates until validated on target devices.
 
 ## Inference runs in dedicated workers
 
-Both inference engines now keep their heavy work off the React/UI thread:
+All inference runtimes keep heavy model work off the React/UI thread or inside their own worker:
 
 - **MLC WebLLM** uses its official `CreateWebWorkerMLCEngine` client and a dedicated worker running `WebWorkerMLCEngineHandler`.
 - **Transformers.js** uses a dedicated module worker for model initialization and text generation, with progress messages sent back to the UI.
