@@ -4,6 +4,8 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Added an in-app local generation test so users can verify a loaded model produces text before starting a story.
+
 - Added a GitHub Actions build check that installs dependencies and runs the production TypeScript/Vite build on pushes and pull requests.
 
 - Improved local inference setup: detect WebGPU and select a WASM fallback when WebGPU is unavailable.
