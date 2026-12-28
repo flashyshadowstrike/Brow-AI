@@ -55,10 +55,24 @@ The model library should explain model size, source, license, supported runtime,
 
 Do not assume every model can run in every browser. Keep inference behind a provider interface so browser runtimes can be evaluated or replaced without rewriting story and engine features. The app should clearly distinguish local inference from any optional online catalog or download request.
 
+## Free hosting and client-side architecture
+
+Brow AI should be deployable as a static website on a free static-hosting tier. The hosting provider should only deliver the built application assets; it should not run model inference, execute story engines, or store ordinary user sessions.
+
+- **Static deployment:** Build the React application into static HTML, CSS, JavaScript, and assets suitable for GitHub Pages, Cloudflare Pages, or another free static host.
+- **Browser inference:** Run supported models on the user's device through WebGPU/WebAssembly-compatible runtimes. Model downloads should come directly from their declared model hosting source where possible, not be proxied through Brow AI's hosting.
+- **Local persistence:** Store stories, engine definitions, settings, and session data in IndexedDB. Use browser Cache Storage or an appropriate model-runtime cache for downloaded model assets. Provide export/import because browser data can be cleared.
+- **No required backend:** Core story creation, playback, prompt processing, and engine orchestration must work without an application server, database, account system, or paid API.
+- **Optional network features:** A remote community catalog, account sync, comments, or user publishing would require some external service. Keep these optional and separate from the core experience; do not imply that static hosting alone provides shared writable storage.
+- **Performance:** Lazy-load editor/runtime modules, avoid downloading models until the user requests them, show model sizes before download, and unload models when practical.
+- **Privacy:** Make it clear that story content and inference remain local unless the user deliberately exports or shares data or uses an optional external service.
+
+Free hosting providers have quotas and terms that can change. The project should avoid depending on any one provider-specific backend feature.
+
 ## Technical direction
 
-Recommended starting stack: **React + TypeScript + Vite** for the client application. Evaluate browser runtimes such as WebLLM and Transformers.js against actual model support, browser compatibility, download size, and memory constraints before committing to one.
+Recommended stack: **React + TypeScript + Vite** for the client application. Keep model inference behind a provider interface and evaluate WebLLM and Transformers.js for actual model support, browser compatibility, download size, and memory constraints. Use IndexedDB for structured local data and a static deployment output for hosting.
 
 ## Development status
 
-The repository currently contains only a minimal README. The first implementation milestone should establish the app shell, local persistence, story data model, and a working story-creation/play loop before adding the visual engine editor and multi-model orchestration.
+The repository currently contains the initial product specification. The first implementation milestone should establish the static app shell, local persistence, story data model, and a working story-creation/play loop before adding the visual engine editor and multi-model orchestration.
