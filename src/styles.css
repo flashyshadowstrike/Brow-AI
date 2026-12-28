@@ -50,3 +50,24 @@
   .page-content { padding-left: 11px; padding-right: 11px; }
   .privacy { display: none; }
 }
+
+/* Brow AI monochrome refresh and story tools */
+:root{--bg:#0c0c0c;--panel:#141414;--panel2:#1a1a1a;--line:#292929;--muted:#929292;--text:#ededed;--accent:#bdbdbd;--accent2:#888}
+.app-shell{background:#000}
+.brand-mark,.nav-item.active,.empty-icon,.model-highlight-icon,.settings-icon,.story-cover,.art-core,.player-message p,.engine-node.highlighted{background-color:#1d1d1d!important;color:#ddd!important;border-color:#555!important}
+.nav-item.active{box-shadow:inset 2px 0 #aaa!important}
+.primary-button{background:linear-gradient(135deg,#e0e0e0,#aaa)!important;border-color:#ddd!important;color:#111!important}
+.primary-button:hover{filter:brightness(1.08)}
+.eyebrow,.hero-kicker,.workspace-label,.text-button,.subtle-button,.back-link,.model-info a{color:#bcbcbc!important}
+.local-card,.runtime-pill,.model-notice{background:#171717!important;border-color:#383838!important;color:#ddd!important}
+.local-indicator,.privacy span,.runtime-pill span,.local-badge span{background:#bdbdbd!important;box-shadow:0 0 8px #aaa6!important}
+.tier-browser-candidate,.tier-experimental,.tier-advanced-local,.tier-server-class{color:#ccc!important;border-color:#555!important}
+.recommended{color:#ddd!important;border-color:#666!important}
+.story-panel{border:1px solid var(--line);margin-top:12px;padding:12px 14px;border-radius:9px;background:#121212}
+.story-panel summary{cursor:pointer;padding:5px 0;color:#eee;font-size:12px}
+.story-panel input,.story-panel textarea{width:100%;margin:5px 0;background:#090909;color:#eee;border:1px solid var(--line);border-radius:6px;padding:9px}
+.story-panel li{margin:8px 0;color:#bbb;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.story-panel li button{margin-left:8px}
+.scene-actions{display:flex;gap:8px;padding:8px 16px;border-top:1px solid var(--line);background:#141414}
+.story-panel button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:650px){.scene-actions{flex-wrap:wrap}.story-panel{padding:10px}}
