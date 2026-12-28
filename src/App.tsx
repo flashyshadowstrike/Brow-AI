@@ -123,11 +123,11 @@ export default function App() {
       const context = [
         {
           role: "system" as const,
-          content: "You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Never decide the player's actions, dialogue, or thoughts. Keep the response focused on the current scene.
+          content: `You are the narrative engine for an interactive story. Continue the scene vividly and coherently. Respect established facts and character personalities. Never decide the player's actions, dialogue, or thoughts. Keep the response focused on the current scene.
 
-STORY: " + activeStory.title + "
-SETTING: " + activeStory.setting + "
-PREMISE: " + activeStory.premise,
+STORY: ${activeStory.title}
+SETTING: ${activeStory.setting}
+PREMISE: ${activeStory.premise}`,
         },
         ...updated.messages.slice(-(deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 0.9 ? 6 : deviceProfile?.memoryBudgetGb && deviceProfile.memoryBudgetGb < 1.6 ? 9 : 14)).map((message) => ({
           role: message.role === "user" ? "user" as const : "assistant" as const,
