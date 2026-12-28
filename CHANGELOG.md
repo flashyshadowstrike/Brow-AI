@@ -4,6 +4,14 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Fixed the narrative system prompt to use a valid multiline template literal so the TypeScript source parses correctly.
+- Made `npm start` and `npm run preview` listen on the local network, allowing a phone or tablet on the same private Wi-Fi to open Brow AI.
+- Adjusted story generation length and retained conversation context according to the detected device memory budget.
+- Removed the incorrect assumption that WebGPU's maximum single-buffer size represents total GPU memory.
+- Updated documentation for mobile access, adaptive memory estimates, and runtime fallback.
+- Updated CI to verify the Node.js/npm versions already installed on the GitHub-hosted runner before building.
+
+
 - Replaced the single-path inference loader with a runtime adapter registry for Transformers.js WebGPU and WASM backends.
 - Added Auto, WebGPU-only, and WASM-only runtime selection; Auto prefers WebGPU and falls back to WASM when GPU loading fails.
 - Added active-runtime reporting and explicit fallback status in the model library.
