@@ -1,3 +1,4 @@
+import wllamaWasmUrl from "@wllama/wllama/esm/wasm/wllama.wasm?url";
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 type MLCGenerator = {
   chat: {
@@ -20,12 +21,12 @@ type PendingRequest = {
   onProgress?: (progress: LoadProgress) => void;
 };
 
-export type RuntimeKind = "webgpu" | "wasm" | "mlc";
-export type RuntimePreference = "auto" | RuntimeKind;
+export type RuntimeKind = "webgpu" | "wasm" | "mlc" | "gguf";
+export type RuntimePreference = "auto" | "webgpu" | "wasm" | "mlc";
 export type LoadProgress = { status?: string; progress?: number; file?: string };
 export type RuntimeInfo = {
   device: RuntimeKind;
-  dtype: "q4" | "q8";
+  dtype: "q4" | "q8" | "gguf";
   label: string;
   fallbackUsed: boolean;
 };
@@ -53,6 +54,8 @@ const adapters: Record<"webgpu" | "wasm", RuntimeAdapter> = {
 };
 
 let activeMLCEngine: MLCGenerator | null = null;
+type GGUFEngine = { loadModelFromUrl: (url: string, options?: { progressCallback?: (p: { loaded: number; total: number }) => void }) => Promise<void>; createChatCompletion: (o: { messages: ChatMessage[]; max_tokens: number; temperature: number; stream?: false }) => Promise<{ choices?: Array<{ message?: { content?: string | null } }> }>; exit: () => Promise<void> };
+let activeGGUFEngine: GGUFEngine | null = null;
 let activeTransformerWorker: Worker | null = null;
 let activeMLCWorker: Worker | null = null;
 let activeModelId: string | null = null;
@@ -174,6 +177,22 @@ async function createMLCRuntime(
 }
 
 /** Both inference engines run in dedicated workers, keeping heavy work off the UI thread. */
+export async function loadGGUFModelFromUrl(url: string, displayName: string, onProgress?: (progress: LoadProgress) => void): Promise<RuntimeInfo> {
+  const cleanUrl = url.trim();
+  if (!/^https:\/\//i.test(cleanUrl) || !/\.gguf(?:[?#].*)?$/i.test(cleanUrl)) throw new Error("Enter a direct HTTPS URL ending in .gguf.");
+  unloadLocalModel();
+  onProgress?.({ status: "Starting local GGUF runtime…" });
+  const { Wllama } = await import("@wllama/wllama");
+  const engine = new Wllama({ default: wllamaWasmUrl }) as unknown as GGUFEngine;
+  try {
+    await engine.loadModelFromUrl(cleanUrl, { progressCallback: ({ loaded, total }) => onProgress?.({ status: "Downloading model directly to this browser…", progress: total > 0 ? Math.round(loaded / total * 100) : undefined }) });
+    activeGGUFEngine = engine;
+    activeModelId = displayName || cleanUrl;
+    activeRuntime = { device: "gguf", dtype: "gguf", label: "llama.cpp · GGUF · local WebGPU/WASM", fallbackUsed: false };
+    return activeRuntime;
+  } catch (error) { await engine.exit().catch(() => {}); throw error; }
+}
+
 export async function loadLocalModel(
   modelId: string,
   onProgress?: (progress: LoadProgress) => void,
@@ -230,6 +249,12 @@ export async function generateLocalText(
   messages: ChatMessage[],
   options: { max_new_tokens?: number; temperature?: number } = {},
 ): Promise<string> {
+  if (activeGGUFEngine) {
+    const output = await activeGGUFEngine.createChatCompletion({ messages, max_tokens: options.max_new_tokens ?? 350, temperature: options.temperature ?? 0.85, stream: false });
+    const content = output.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) throw new Error("The GGUF model returned an empty response.");
+    return content.trim();
+  }
   if (activeMLCEngine) {
     const output = await activeMLCEngine.chat.completions.create({
       messages,
@@ -263,6 +288,8 @@ export async function generateLocalText(
 }
 
 export function unloadLocalModel(): void {
+  if (activeGGUFEngine) void activeGGUFEngine.exit().catch(() => {});
+  activeGGUFEngine = null;
   activeMLCWorker?.terminate();
   activeTransformerWorker?.terminate();
   activeMLCWorker = null;
