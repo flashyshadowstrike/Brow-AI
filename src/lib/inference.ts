@@ -1,10 +1,14 @@
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 type MLCGenerator = {
-  chat: { completions: { create: (options: {
-    messages: ChatMessage[];
-    max_tokens: number;
-    temperature: number;
-  }) => Promise<{ choices?: Array<{ message?: { content?: string | null } }> }> };
+  chat: {
+    completions: {
+      create: (options: {
+        messages: ChatMessage[];
+        max_tokens: number;
+        temperature: number;
+      }) => Promise<{ choices?: Array<{ message?: { content?: string | null } }> }>;
+    };
+  };
 };
 type TransformerWorkerResponse =
   | { id: number; type: "progress"; progress: LoadProgress }
@@ -89,6 +93,12 @@ function createTransformerWorker(): Worker {
     const error = new Error(event.message || "The local inference worker stopped unexpectedly.");
     for (const pending of pendingRequests.values()) pending.reject(error);
     pendingRequests.clear();
+    if (activeTransformerWorker === worker) {
+      activeTransformerWorker = null;
+      activeModelId = null;
+      activeRuntime = null;
+    }
+    worker.terminate();
   };
   return worker;
 }
