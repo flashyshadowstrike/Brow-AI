@@ -4,6 +4,12 @@ All notable changes to Brow AI are documented here.
 
 ## Unreleased
 
+- Moved MLC WebLLM model initialization and generation into its official dedicated Web Worker handler/client architecture.
+- Moved Transformers.js model initialization and generation into a dedicated module worker with progress/error message handling.
+- Added worker lifecycle cleanup: unloading terminates the active inference worker and rejects pending operations.
+- Updated runtime labels and documentation to clarify that worker execution improves UI responsiveness, not raw model speed.
+
+
 - Added model-specific runtime compatibility checks and explicit MLC-vs-Transformers selection handling.
 - Added a model-specific memory override for MLC checkpoints and corrected memory estimates for models listed in millions of parameters (M).
 

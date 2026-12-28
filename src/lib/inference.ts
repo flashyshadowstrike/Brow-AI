@@ -1,14 +1,19 @@
-import { pipeline } from "@huggingface/transformers";
-
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
-type LocalGenerator = (input: string | ChatMessage[], options?: Record<string, unknown>) => Promise<unknown>;
 type MLCGenerator = {
   chat: { completions: { create: (options: {
     messages: ChatMessage[];
     max_tokens: number;
     temperature: number;
-  }) => Promise<{ choices?: Array<{ message?: { content?: string | null } }> }> } };
-  unload?: () => Promise<void> | void;
+  }) => Promise<{ choices?: Array<{ message?: { content?: string | null } }> }> };
+};
+type TransformerWorkerResponse =
+  | { id: number; type: "progress"; progress: LoadProgress }
+  | { id: number; type: "result"; result?: unknown }
+  | { id: number; type: "error"; error: string };
+type PendingRequest = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  onProgress?: (progress: LoadProgress) => void;
 };
 
 export type RuntimeKind = "webgpu" | "wasm" | "mlc";
@@ -31,23 +36,26 @@ type RuntimeAdapter = {
 const adapters: Record<"webgpu" | "wasm", RuntimeAdapter> = {
   webgpu: {
     kind: "webgpu",
-    label: "Transformers.js · WebGPU",
+    label: "Transformers.js · WebGPU · Worker",
     dtype: "q4",
     available: () => typeof navigator !== "undefined" && "gpu" in navigator,
   },
   wasm: {
     kind: "wasm",
-    label: "Transformers.js · WASM CPU",
+    label: "Transformers.js · WASM CPU · Worker",
     dtype: "q8",
     available: () => typeof WebAssembly !== "undefined",
   },
 };
 
-let activePipeline: LocalGenerator | null = null;
 let activeMLCEngine: MLCGenerator | null = null;
+let activeTransformerWorker: Worker | null = null;
+let activeMLCWorker: Worker | null = null;
 let activeModelId: string | null = null;
 let activeRuntime: RuntimeInfo | null = null;
 let loadingPromise: Promise<RuntimeInfo> | null = null;
+let requestCounter = 0;
+const pendingRequests = new Map<number, PendingRequest>();
 
 export function getAvailableRuntimes(): RuntimeKind[] {
   const available: RuntimeKind[] = (Object.keys(adapters) as Array<"webgpu" | "wasm">)
@@ -56,57 +64,106 @@ export function getAvailableRuntimes(): RuntimeKind[] {
   return available;
 }
 
-export function getRuntimeInfo(): RuntimeInfo | null {
-  return activeRuntime;
+export function getRuntimeInfo(): RuntimeInfo | null { return activeRuntime; }
+export function getActiveModelId(): string | null { return activeModelId; }
+export function getActiveRuntime(): RuntimeInfo | null { return activeRuntime; }
+
+function createTransformerWorker(): Worker {
+  const worker = new Worker(new URL("./transformers.worker.ts", import.meta.url), {
+    type: "module",
+    name: "brow-transformers-inference",
+  });
+  worker.onmessage = (event: MessageEvent<TransformerWorkerResponse>) => {
+    const message = event.data;
+    const pending = pendingRequests.get(message.id);
+    if (!pending) return;
+    if (message.type === "progress") {
+      pending.onProgress?.(message.progress);
+      return;
+    }
+    pendingRequests.delete(message.id);
+    if (message.type === "error") pending.reject(new Error(message.error));
+    else pending.resolve(message.result);
+  };
+  worker.onerror = (event) => {
+    const error = new Error(event.message || "The local inference worker stopped unexpectedly.");
+    for (const pending of pendingRequests.values()) pending.reject(error);
+    pendingRequests.clear();
+  };
+  return worker;
 }
 
-export function getActiveModelId(): string | null {
-  return activeModelId;
+function transformerRequest(
+  worker: Worker,
+  type: "load" | "generate",
+  payload: Record<string, unknown>,
+  onProgress?: (progress: LoadProgress) => void,
+): Promise<unknown> {
+  const id = ++requestCounter;
+  return new Promise((resolve, reject) => {
+    pendingRequests.set(id, { resolve, reject, onProgress });
+    worker.postMessage({ id, type, ...payload });
+  });
 }
 
-export function getActiveRuntime(): RuntimeInfo | null {
-  return activeRuntime;
-}
-
-async function createTransformersPipeline(
+async function createTransformerRuntime(
   modelId: string,
   adapter: RuntimeAdapter,
   onProgress?: (progress: LoadProgress) => void,
-): Promise<LocalGenerator> {
-  onProgress?.({ status: `Starting ${adapter.label}…` });
-  const result = await pipeline("text-generation", modelId, {
-    device: adapter.kind,
-    dtype: adapter.dtype,
-    progress_callback: (event: LoadProgress) => onProgress?.(event),
-  });
-  return result as unknown as LocalGenerator;
+): Promise<RuntimeInfo> {
+  onProgress?.({ status: "Starting " + adapter.label + "…" });
+  const worker = createTransformerWorker();
+  activeTransformerWorker = worker;
+  try {
+    await transformerRequest(worker, "load", {
+      modelId,
+      device: adapter.kind,
+      dtype: adapter.dtype,
+    }, onProgress);
+    activeModelId = modelId;
+    activeRuntime = { device: adapter.kind, dtype: adapter.dtype, label: adapter.label, fallbackUsed: false };
+    return activeRuntime;
+  } catch (error) {
+    worker.terminate();
+    if (activeTransformerWorker === worker) activeTransformerWorker = null;
+    throw error;
+  }
 }
 
-async function createMLCEngine(
+async function createMLCRuntime(
   modelId: string,
   onProgress?: (progress: LoadProgress) => void,
-): Promise<MLCGenerator> {
+): Promise<RuntimeInfo> {
   if (typeof navigator === "undefined" || !("gpu" in navigator)) {
     throw new Error("MLC WebLLM requires WebGPU. Select Transformers WASM for a CPU fallback.");
   }
-  onProgress?.({ status: "Starting MLC WebLLM · WebGPU…" });
-  const { CreateMLCEngine } = await import("@mlc-ai/web-llm");
-  const engine = await CreateMLCEngine(modelId, {
-    initProgressCallback: (report: { text?: string; progress?: number }) => {
-      const progress = typeof report.progress === "number"
-        ? Math.round(report.progress <= 1 ? report.progress * 100 : report.progress)
-        : undefined;
-      onProgress?.({ status: report.text ?? "Downloading and compiling MLC model…", progress });
-    },
+  onProgress?.({ status: "Starting MLC WebLLM worker · WebGPU…" });
+  const { CreateWebWorkerMLCEngine } = await import("@mlc-ai/web-llm");
+  const worker = new Worker(new URL("./mlc.worker.ts", import.meta.url), {
+    type: "module",
+    name: "brow-mlc-inference",
   });
-  return engine as unknown as MLCGenerator;
+  try {
+    const engine = await CreateWebWorkerMLCEngine(worker, modelId, {
+      initProgressCallback: (report: { text?: string; progress?: number }) => {
+        const progress = typeof report.progress === "number"
+          ? Math.round(report.progress <= 1 ? report.progress * 100 : report.progress)
+          : undefined;
+        onProgress?.({ status: report.text ?? "Downloading and compiling MLC model…", progress });
+      },
+    });
+    activeMLCWorker = worker;
+    activeMLCEngine = engine as unknown as MLCGenerator;
+    activeModelId = modelId;
+    activeRuntime = { device: "mlc", dtype: "q4", label: "MLC WebLLM · WebGPU · Worker", fallbackUsed: false };
+    return activeRuntime;
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  }
 }
 
-/**
- * Loads one local model through either MLC WebLLM or Transformers.js.
- * Auto is for Transformers checkpoints: WebGPU first, then WASM fallback.
- * MLC checkpoints use their own MLC-compiled model IDs and WebGPU engine.
- */
+/** Both inference engines run in dedicated workers, keeping heavy work off the UI thread. */
 export async function loadLocalModel(
   modelId: string,
   onProgress?: (progress: LoadProgress) => void,
@@ -120,18 +177,9 @@ export async function loadLocalModel(
     await loadingPromise;
     if (activeModelId === modelId && activeRuntime) return activeRuntime;
   }
-
   unloadLocalModel();
-  const loadMLC = async (): Promise<RuntimeInfo> => {
-    const engine = await createMLCEngine(modelId, onProgress);
-    activeMLCEngine = engine;
-    activeModelId = modelId;
-    activeRuntime = { device: "mlc", dtype: "q4", label: "MLC WebLLM · WebGPU", fallbackUsed: false };
-    return activeRuntime;
-  };
-
   if (preference === "mlc") {
-    const task = loadMLC();
+    const task = createMLCRuntime(modelId, onProgress);
     loadingPromise = task;
     try { return await task; } finally { loadingPromise = null; }
   }
@@ -139,36 +187,28 @@ export async function loadLocalModel(
   const order: Array<"webgpu" | "wasm"> = preference === "auto"
     ? (adapters.webgpu.available() ? ["webgpu", "wasm"] : ["wasm"])
     : [preference];
-
   const failures: string[] = [];
   for (const kind of order) {
     const adapter = adapters[kind];
     if (!adapter.available()) {
-      failures.push(`${adapter.label} is unavailable in this browser.`);
+      failures.push(adapter.label + " is unavailable in this browser.");
       continue;
     }
-    const task = createTransformersPipeline(modelId, adapter, onProgress).then((generator) => {
-      activePipeline = generator;
-      activeModelId = modelId;
-      activeRuntime = {
-        device: kind,
-        dtype: adapter.dtype,
-        label: adapter.label,
-        fallbackUsed: preference === "auto" && kind === "wasm" && adapters.webgpu.available(),
-      };
-      return activeRuntime;
+    const task = createTransformerRuntime(modelId, adapter, onProgress).then((runtime) => {
+      if (preference === "auto" && kind === "wasm" && adapters.webgpu.available()) {
+        activeRuntime = { ...runtime, fallbackUsed: true };
+      }
+      return activeRuntime!;
     });
     loadingPromise = task;
     try {
       return await task;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      failures.push(`${adapter.label}: ${reason}`);
-      activePipeline = null;
+      failures.push(adapter.label + ": " + (error instanceof Error ? error.message : String(error)));
       activeModelId = null;
       activeRuntime = null;
       if (preference !== "auto") break;
-      onProgress?.({ status: `${adapter.label} failed; trying the next local runtime…` });
+      onProgress?.({ status: adapter.label + " failed; trying the next local runtime…" });
     } finally {
       loadingPromise = null;
     }
@@ -192,14 +232,11 @@ export async function generateLocalText(
     }
     return content.trim();
   }
-  if (!activePipeline) throw new Error("Load a local model first.");
-  const output = await activePipeline(messages, {
-    max_new_tokens: options.max_new_tokens ?? 350,
-    temperature: options.temperature ?? 0.85,
-    do_sample: true,
-    return_full_text: false,
+  if (!activeTransformerWorker || !activeModelId) throw new Error("Load a local model first.");
+  const output = await transformerRequest(activeTransformerWorker, "generate", {
+    messages,
+    options: { max_new_tokens: options.max_new_tokens ?? 350, temperature: options.temperature ?? 0.85 },
   });
-
   const first = Array.isArray(output) ? output[0] : output;
   if (!first || typeof first !== "object" || !("generated_text" in first)) {
     throw new Error("The model returned an unexpected response format.");
@@ -216,10 +253,15 @@ export async function generateLocalText(
 }
 
 export function unloadLocalModel(): void {
-  const oldEngine = activeMLCEngine;
+  activeMLCWorker?.terminate();
+  activeTransformerWorker?.terminate();
+  activeMLCWorker = null;
+  activeTransformerWorker = null;
   activeMLCEngine = null;
-  activePipeline = null;
   activeModelId = null;
   activeRuntime = null;
-  if (oldEngine?.unload) void oldEngine.unload();
+  for (const pending of pendingRequests.values()) {
+    pending.reject(new Error("The model was unloaded before the operation finished."));
+  }
+  pendingRequests.clear();
 }

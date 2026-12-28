@@ -105,30 +105,18 @@ The reference project demonstrates a multi-engine browser architecture (WebGPU-a
 
 ## Local inference runtimes
 
-The current runtime adapter layer supports two Transformers.js execution backends:
+- **Transformers.js** supports compatible ONNX checkpoints with WebGPU or WASM CPU execution. Auto prefers WebGPU and retries with WASM if the GPU load fails.
+- **MLC WebLLM** loads MLC-compiled checkpoints through its separate WebGPU engine. The initial catalog includes Qwen2.5 0.5B Instruct in MLC format.
+- These engines use different checkpoint formats; a model cannot be switched between them just by changing a runtime dropdown.
 
-- **WebGPU** — preferred in Auto mode when the browser exposes WebGPU; uses the configured 4-bit quantization path.
-- **WASM** — CPU/WebAssembly fallback; uses the configured 8-bit quantization path and is generally slower.
+MLC requires WebGPU and does not silently fall back to CPU. Use a Transformers/WASM model on browsers without WebGPU. First-time model loading downloads and caches model artifacts in the browser and can take time/storage. Model entries remain browser candidates until validated on target devices.
 
-The Model Library lets users choose Auto, WebGPU-only, or WASM-only. Auto tries WebGPU first and then retries with WASM if GPU initialization or model loading fails. The selected runtime and fallback are reported in the interface. These are two backends under Transformers.js, not separate MLC/llama.cpp engines. MLC/WebLLM and GGUF engines remain future work and must not be shown as available until integrated and tested.
+## Inference runs in dedicated workers
 
+Both inference engines now keep their heavy work off the React/UI thread:
 
-## Mobile devices and adaptive memory
+- **MLC WebLLM** uses its official `CreateWebWorkerMLCEngine` client and a dedicated worker running `WebWorkerMLCEngineHandler`.
+- **Transformers.js** uses a dedicated module worker for model initialization and text generation, with progress messages sent back to the UI.
+- Unloading terminates the active inference worker. Worker errors are reported rather than silently claiming generation succeeded.
 
-The app switches to a touch-friendly bottom navigation and responsive layouts on narrow screens. A phone or tablet can open the app over the same trusted Wi-Fi network while Node.js runs on your computer.
-
-Brow AI estimates a conservative model-memory budget using the browser's coarse Device Memory hint when available, device class, CPU concurrency, and WebGPU availability. It blocks catalog candidates whose estimated peak memory exceeds that budget and automatically reduces generation length and retained conversation context on constrained devices. The runtime can fall back from WebGPU to WASM.
-
-Browsers do not expose exact free RAM or total VRAM, and websites cannot set a hard system/GPU memory ceiling. The displayed budget is a planning estimate, not a guarantee. WebGPU support varies by mobile operating system and browser; WASM is the compatibility fallback and may be slower.
-
-
-## Multi-engine local inference
-
-Brow AI now integrates two independent browser inference engines:
-
-- **Transformers.js** supports compatible ONNX checkpoints. Auto prefers WebGPU and retries with WASM when GPU model initialization fails. Users can also force either backend.
-- **MLC WebLLM** loads MLC-compiled checkpoints through its own WebGPU engine. Its package is dynamically imported only when an MLC model is selected, keeping the initial app bundle lighter.
-
-The first MLC catalog entry is Qwen2.5 0.5B Instruct in the published `q4f16_1` MLC format. This is an actual MLC model ID, not a normal Hugging Face Transformers checkpoint. MLC requires WebGPU and does not silently fall back to CPU; use a Transformers/WASM model on browsers without WebGPU. First-time model loading downloads and caches model artifacts in the browser and can take time/storage.
-
-The engine APIs are integrated, but individual model/browser/device combinations still require real-device validation. The catalog should only label models as browser candidates until they have been tested on target browsers.
+This improves interface responsiveness while models load or generate; it does not make model inference itself faster. Browser support for WebGPU inside workers and memory limits still vary by browser/device. The UI thread handles controls and displays progress; actual model execution remains local to the browser.
